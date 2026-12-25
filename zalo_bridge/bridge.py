@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -30,6 +31,7 @@ log = logging.getLogger(__name__)
 OLDEST = timedelta(minutes=2)
 LONGEST_REPLY = 2 * LONGEST         # with the line above it: two messages
 LONGEST_NAME = 40
+LONGEST_FULL_NAME = 200            # when a shorter one could be another agent's
 SCREEN_LINES = 30
 LOOK_AGAIN = timedelta(seconds=15)  # after Herdr could not be reached
 CLAUDE = "claude"
@@ -179,7 +181,7 @@ class Bridge:
         if not agents:
             await self._say("No agents to show.")
             return
-        lines = [f"{number}  {self._name(agent)} - {_state(agent)}"
+        lines = [f"{number}  {agent.name} - {_state(agent)}"
                  + (" (muted)" if number in self._mutes.agents else "") for number, agent in agents.items()]
         lines.append(f"Current: {self._current if self._current in agents else 'none'}")
         if self._mutes.all:
@@ -190,7 +192,7 @@ class Bridge:
         agent = await self._agent(number)
         self._current = number
         state = "WAITING FOR YOU" if await self._is_waiting(agent) else agent.state
-        start = f"Now on {self._label(number, agent)} ({state})."
+        start = f"Now on {_label(number, agent)} ({state})."
         what, text = await self._reply_of(agent)
         if not text:
             await self._say(start)
@@ -200,7 +202,7 @@ class Bridge:
     async def _last(self, command: Command) -> None:
         number = self._number_for(command)
         agent = await self._agent(number)
-        label = self._label(number, agent)
+        label = _label(number, agent)
         what, text = await self._reply_of(agent)
         if not text:
             waiting = f', is waiting for you. Write "show {number}" to see what it asks.'
@@ -215,7 +217,7 @@ class Bridge:
 
     async def _mute(self, command: Command) -> None:
         number, muted = command.number, command.kind == "mute"
-        label = "" if number is None else self._label(number, await self._agent(number))
+        label = "" if number is None else _label(number, await self._agent(number))
         try:
             self._mutes.set(number, muted)
         except OSError as error:
@@ -268,12 +270,17 @@ class Bridge:
                 or not self._quota.allows_finish_of(number):
             self._turns.close(number)
             return
-        what, text = await self._reply_of(agent)
-        if text and self._turns.is_repeat(number, text):
+        no_reply = self._replies.last_reply(agent) == ""        # such as after "no" or `esc`
+        what, text = ("", "") if no_reply else await self._reply_of(agent)
+        if (text or no_reply) and self._turns.is_repeat(number, text):
             self._turns.close(number, text)
             return
-        start = f"{self._label(number, agent)}, finished."
-        message = self._with_reply(f"{start} {what}", text, number) if text else f"{start} Its reply can't be read."
+        start = f"{_label(number, agent)}, finished."
+        if no_reply:
+            message = f"{_label(number, agent)}, stopped without a reply."
+        else:
+            message = self._with_reply(f"{start} {what}", text, number) if text else \
+                f"{start} Its reply can't be read."
         if await self._say(message, notice=f"{start} {REFUSED}") is Sent.NOTHING \
                 and self._turns.try_later(number, self._clock.now()):
             return
@@ -316,7 +323,7 @@ class Bridge:
     async def _prompt(self, command: Command) -> None:
         number = self._number_for(command)
         agent = await self._agent(number)
-        label = self._label(number, agent)
+        label = _label(number, agent)
         waiting = f'Not sent: {label}, is waiting for you. Write "show {number}" to see what it asks.'
         await self._check_that_it_takes_input(agent, label, waiting)
         try:
@@ -334,7 +341,7 @@ class Bridge:
         pressed while a turn runs."""
         number = self._number_for(command)
         agent = await self._agent(number)
-        label = self._label(number, agent)
+        label = _label(number, agent)
         if agent.state not in ("working", "blocked"):
             raise CannotDo(f"Not interrupted: {label}, is not working ({agent.state}).")
         await self._check_that_it_takes_input(
@@ -402,7 +409,7 @@ class Bridge:
 
     async def _tell_that_it_waits(self, number: int, agent: Agent, why: str) -> None:
         if self._may_tell_requests() and await self._say(
-                f"{self._label(number, agent)}, is waiting for you, but {why}. Look at it on the "
+                f"{_label(number, agent)}, is waiting for you, but {why}. Look at it on the "
                 "PC.") is not Sent.NOTHING:
             self._waits.told(number, UNSEEN)
 
@@ -419,7 +426,7 @@ class Bridge:
     async def _show(self, command: Command) -> None:
         number = self._number_for(command)
         agent = await self._agent(number)
-        label = self._label(number, agent)
+        label = _label(number, agent)
         try:
             dialog = await self._dialog_of(agent)
         except AgentGone as error:
@@ -443,7 +450,7 @@ class Bridge:
             yes, options, doubt = None, (), "Herdr doesn't say that it waits"
         request = Request(number, agent.terminal_id, agent.state, agent.state_change, dialog, yes, options, doubt)
         asks = {"permission": "asks for permission", "question": "has a question"}
-        start = f"{self._label(number, agent)}, {asks.get(dialog.kind, 'is waiting for you')}"
+        start = f"{_label(number, agent)}, {asks.get(dialog.kind, 'is waiting for you')}"
         shown = self._outbox.clean(dialog.shown)
         masked = shown != tidy(dialog.shown)
         message = f"{start}:\n{shown}\n\n{_answers(request, code, masked)}"
@@ -475,7 +482,7 @@ class Bridge:
         number = request.number
         digit = self._digit_for(command, request)
         agent = await self._agent(number)
-        label = self._label(number, agent)
+        label = _label(number, agent)
         try:
             dialog = await self._dialog_of(agent)
         except HerdrError as error:
@@ -536,7 +543,7 @@ class Bridge:
 
     async def _agents(self) -> dict[int, Agent]:
         """The agents by number, in order, as Herdr has them now. The only way to get at an agent:
-        hidden ones are left out here."""
+        hidden ones are left out here, and the names are made ready for the owner."""
         try:
             listed = await self._herdr.list_agents()
         except HerdrError as error:
@@ -550,7 +557,24 @@ class Bridge:
             log.error("The numbers of the agents can't be read or saved: %s", error)
             raise CannotDo("The numbers of the agents can't be read or saved on the PC. Nothing was done. "
                            "Look at the bridge there.") from None
-        return dict(sorted((numbers[terminal_id], agent) for terminal_id, agent in agents.items()))
+        names = self._names(agents)
+        return dict(sorted((numbers[terminal_id], replace(agent, name=names[terminal_id]))
+                           for terminal_id, agent in agents.items()))
+
+    def _names(self, agents: dict[str, Agent]) -> dict[str, str]:
+        """Each agent's own name, with its project where that fits or another agent has the same name.
+        Masked before it is cut."""
+        own = {key: self._on_one_line(agent.name) or "(no name)" for key, agent in agents.items()}
+        full = {key: own[key] if agent.project in ("", agent.name) else
+                self._on_one_line(f"{agent.name} · {agent.project}") for key, agent in agents.items()}
+        same_own = _alike(own, full)
+        names = {key: full[key] if len(full[key]) <= LONGEST_NAME else
+                 _shortened(full[key] if key in same_own else own[key]) for key in agents}
+        still_alike = _alike(names, full)
+        return {key: full[key][:LONGEST_FULL_NAME] if key in still_alike else names[key] for key in agents}
+
+    def _on_one_line(self, name: str) -> str:
+        return " ".join(self._outbox.clean(name).split())
 
     def _is_recent(self, message: ZaloMessage) -> bool:
         """A time in the future means that one of the clocks is wrong, so the real age is unknown."""
@@ -560,14 +584,23 @@ class Bridge:
         """Send a text to the owner, and to nobody else. `notice` replaces it when Zalo refuses its words."""
         return await (self._outbox.send(text) if notice is None else self._outbox.send(text, notice))
 
-    def _label(self, number: int, agent: Agent) -> str:
-        return f"{number}, {self._name(agent)}"
 
-    def _name(self, agent: Agent) -> str:
-        """On one line and not too long, as names can come from the title of a terminal. Masked before
-        it is cut."""
-        name = " ".join(self._outbox.clean(agent.name).split()) or "(no name)"
-        return name if len(name) <= LONGEST_NAME else name[:LONGEST_NAME - 3] + "..."
+def _label(number: int, agent: Agent) -> str:
+    return f"{number}, {agent.name}"
+
+
+def _alike(names: dict[str, str], full: dict[str, str]) -> set[str]:
+    """The agents whose name another one has too, although their full names differ."""
+    different = {(names[key].casefold(), full[key].casefold()) for key in names}
+    count = Counter(name for name, _ in different)
+    return {key for key, name in names.items() if count[name.casefold()] > 1}
+
+
+def _shortened(name: str) -> str:
+    """Without its middle: names often start or end alike."""
+    if len(name) <= LONGEST_NAME:
+        return name
+    return f"{name[:20].rstrip()}...{name[23 - LONGEST_NAME:].lstrip()}"
 
 
 def _failed(label: str, error: HerdrError) -> CannotDo:

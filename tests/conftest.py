@@ -41,11 +41,11 @@ class World:
                              self.state_folder, read_settings(self.settings_file), [TOKEN])
 
     def agent(self, terminal: str, name: str = "", state: str = "idle", folder: str = "D:\\work",
-              pane: str = "", kind: str = "claude") -> None:
+              pane: str = "", kind: str = "claude", project: str = "") -> None:
         """Open an agent, or change the one in that terminal."""
         self.changes = getattr(self, "changes", 0) + 1
         new = Agent(terminal, pane or f"pane-of-{terminal}", name, kind, state, self.changes, folder,
-                    self.sessions.get(terminal))
+                    self.sessions.get(terminal), project=project)
         agents = self.herdr.agents
         for index, agent in enumerate(agents):
             if agent.terminal_id == terminal:
@@ -72,7 +72,7 @@ class World:
     async def turns(self, terminal: str, state: str) -> None:
         """The agent's state changes, and Herdr says so."""
         [agent] = [agent for agent in self.herdr.agents if agent.terminal_id == terminal]
-        self.agent(terminal, agent.name, state, agent.folder, agent.pane_id, agent.kind)
+        self.agent(terminal, agent.name, state, agent.folder, agent.pane_id, agent.kind, agent.project)
         await self.bridge.on_event(StateChanged(agent.pane_id, state))
 
     def shows(self, terminal: str, screen: str) -> None:

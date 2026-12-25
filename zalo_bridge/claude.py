@@ -24,8 +24,9 @@ class ClaudeReplies:
         self._projects, self._most_bytes = projects, most_bytes
 
     def last_reply(self, agent: Agent) -> str | None:
-        """What the agent wrote last since the last prompt, or None. Only from the transcript of the
-        very session Herdr reports: the newest one in the folder can be another agent's."""
+        """What the agent wrote last since the last prompt, "" for nothing, and None when that can't be
+        told. Only from the transcript of the very session Herdr reports: the newest one in the folder
+        can be another agent's."""
         if agent.kind != "claude" or not SESSION_ID.fullmatch(agent.session_id or ""):
             return None
         try:
@@ -70,5 +71,5 @@ def _last_reply(lines: list[bytes]) -> str | None:
             # The result of a tool is a "user" record too.
             if any(part.get("type") != "text" or part.get("text") for part in parts) \
                     and all(part.get("type") != "tool_result" for part in parts):
-                return None
+                return ""
     return None

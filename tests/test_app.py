@@ -16,7 +16,7 @@ from zalo_bridge import app
 from zalo_bridge.app import CannotStart
 from zaloweb import ok, refused
 
-READ_ONLY = {"ping", "agent.list", "workspace.list", "tab.list", "events.subscribe"}
+READ_ONLY = {"ping", "agent.list", "tab.list", "events.subscribe"}
 
 
 @pytest.fixture
@@ -71,10 +71,10 @@ async def test_from_pairing_to_shutdown(folder, server, pipe, pane):
     async with running(folder, server, pipe, pane) as program:
         await pair(server, pane)
         server.writes("list")
-        assert await server.sent("Current: none") == "1  Opera · review - idle\nCurrent: none"
+        assert await server.sent("Current: none") == "1  review · work - idle\nCurrent: none"
         pipe.agents = [agent(agent_status="done", state_change_seq=11)]
         await pipe.says("pane_agent_status_changed", pane_id="w3:p2", agent_status="done")
-        await server.sent("1, Opera · review, finished")
+        await server.sent("1, review · work, finished")
         server.writes("shutdown")
         await server.sent("The bridge has stopped")
         await asyncio.wait_for(program, 5)
@@ -134,7 +134,7 @@ async def test_it_survives_zalo_and_herdr_being_away(folder, server, pipe, pane,
         await server.sent("Herdr can't be reached")
         await pipe.start()
         server.writes("list")
-        await server.sent("1  Opera")
+        await server.sent("1  review")
 
     text = "\n".join(record.getMessage() for record in caplog.records)
     assert text.count("Zalo can't be reached") == 2 and text.count("Zalo is back") == 1
@@ -236,7 +236,7 @@ async def test_check_changes_nothing_and_takes_no_message(folder, server, pipe, 
 
     assert await app.check(folder, pipe.name, pane, api=server.address) is True
 
-    assert "bot.Agents" in pane.text and "0.9.5" in pane.text and "Opera · review" in pane.text
+    assert "bot.Agents" in pane.text and "0.9.5" in pane.text and "review - claude" in pane.text
     assert TOKEN not in pane.text
     assert {method for method, _ in server.calls} == {"getMe", "getWebhookInfo"}
     assert {method for method, _ in pipe.calls} <= READ_ONLY and len(pipe.subscribed) == 1

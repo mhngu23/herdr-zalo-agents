@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import ntpath
 import re
 from collections.abc import AsyncIterator
 
@@ -50,9 +51,8 @@ class Herdr:
         agents = await self._listed()
         if not agents:
             return []
-        workspaces = await self._labels("workspace.list", "workspaces", "workspace_id")
-        tabs = await self._labels("tab.list", "tabs", "tab_id")
-        return [_agent(agent, workspaces, tabs) for agent in agents]
+        tabs = await self._tab_labels()
+        return [_agent(agent, tabs) for agent in agents]
 
     async def read_screen(self, pane_id: str) -> str:
         read = (await self._call("agent.read", target=pane_id, source="visible", format="text",
@@ -143,12 +143,12 @@ class Herdr:
             raise HerdrError("agent.list: not the answer that was expected")
         return agents
 
-    async def _labels(self, method: str, what: str, key: str) -> dict[str, str]:
-        listed = (await self._call(method)).get(what)
+    async def _tab_labels(self) -> dict[str, str]:
+        listed = (await self._call("tab.list")).get("tabs")
         if not isinstance(listed, list):
-            raise HerdrError(f"{method}: not the answer that was expected")
-        return {one[key]: _plain(one.get("label")) for one in listed
-                if isinstance(one, dict) and isinstance(one.get(key), str)}
+            raise HerdrError("tab.list: not the answer that was expected")
+        return {tab["tab_id"]: _plain(tab.get("label")) for tab in listed
+                if isinstance(tab, dict) and isinstance(tab.get("tab_id"), str)}
 
     async def _call(self, method: str, **params) -> dict:
         connection, result = await self._ask(method, params)
@@ -229,16 +229,17 @@ def _refused(method: str, error: object) -> HerdrError:
     return kind(f"{method}: {code}")
 
 
-def _agent(agent: dict, workspaces: dict[str, str], tabs: dict[str, str]) -> Agent:
+def _agent(agent: dict, tabs: dict[str, str]) -> Agent:
     kind, session = _plain(agent.get("agent")), agent.get("agent_session")
-    # As in Herdr's own list. Not the terminal's title, which changes with each task.
-    who = _plain(agent.get("name")) or tabs.get(agent.get("tab_id")) or kind
-    name = " · ".join(part for part in (workspaces.get(agent.get("workspace_id")), who) if part)
+    folder = agent.get("cwd") or ""
+    project, tab = _plain(ntpath.basename(ntpath.normpath(folder))) if folder else "", tabs.get(agent.get("tab_id"), "")
+    # Not the terminal's title, which changes with each task. Herdr numbers the tabs that have no name.
+    name = _plain(agent.get("name")) or ("" if tab.isdecimal() else tab) or project or kind
     is_claudes = isinstance(session, dict) and (session.get("agent"), session.get("kind")) == ("claude", "id")
     state, change = agent.get("agent_status"), agent.get("state_change_seq")
     return Agent(agent["terminal_id"], agent["pane_id"], name, kind, state if state in STATES else "unknown",
-                 change if type(change) is int else 0, agent.get("cwd") or "",
-                 session.get("value") if is_claudes else None, agent.get("foreground_cwd") or "")
+                 change if type(change) is int else 0, folder,
+                 session.get("value") if is_claudes else None, agent.get("foreground_cwd") or "", project)
 
 
 def _event(line: bytes) -> HerdrEvent | None:

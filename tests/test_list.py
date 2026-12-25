@@ -120,6 +120,62 @@ async def test_a_name_stays_on_its_line(paired):
     assert answer.splitlines()[:2] == ["1  Paper 2 Fake - idle - idle", "2  (no name) - idle"]
 
 
+LONG = "OPERA__Robust_Representation_Learning_for_Papers"
+
+
+async def names(world, *agents):
+    """What `list` calls agents with these names and projects."""
+    for number, (name, project) in enumerate(agents):
+        world.agent(f"t{number}", name, project=project)
+    lines = "\n".join(await world.says("list")).splitlines()[:-1]
+    return [line.split("  ", 1)[1].removesuffix(" - idle") for line in lines]
+
+
+async def test_the_project_follows_the_name_where_it_fits(paired):
+    assert await names(paired, ("review", "opera"), ("figures", LONG), ("opera", "opera"), ("tests", "")) == [
+        "review · opera", "figures", "opera", "tests"]
+
+
+async def test_agents_with_the_same_name_are_told_apart_by_their_projects(paired):
+    shown = await names(paired, ("review", LONG + "_v1"), ("review", LONG + "_v2"), ("Review", "opera"))
+
+    assert shown[0].startswith("review · OPERA") and shown[0].endswith("_v1") and shown[1].endswith("_v2")
+    assert shown[2] == "Review · opera" and max(map(len, shown)) <= 40
+
+
+@pytest.mark.parametrize("name", ["{}" + "x" * 60, "x" * 60 + "{}", "x" * 30 + "{}" + "x" * 30])
+async def test_the_part_that_tells_long_names_apart_is_never_cut_off(paired, name):
+    first, second = await names(paired, (name.format("A"), "work"), (name.format("B"), "work"))
+
+    assert "A" in first and "B" in second
+
+
+async def test_a_long_name_keeps_its_start_and_its_end(paired):
+    [shown] = await names(paired, ("Start " + "x" * 60 + " end", "work"))
+
+    assert shown.startswith("Start x") and shown.endswith("x end") and len(shown) <= 40
+
+
+async def test_a_hidden_agent_does_not_change_the_name_of_another(paired):
+    hide(paired, "hidden_folders = ['D:\\private']")
+    paired.agent("t0", "review", folder="D:\\private", project="private")
+
+    [answer] = await paired.says("list")
+    assert answer.startswith("No agents")
+    paired.agent("t1", "review", project=LONG)
+    [answer] = await paired.says("list")
+    assert answer.startswith("1  review - idle\n")
+
+
+async def test_every_message_uses_the_name_that_tells_agents_apart(two):
+    two.agent("t1", "review", project=LONG + "_v1")
+    two.agent("t2", "review", project=LONG + "_v2")
+
+    [answer] = await two.says("2: go on")
+
+    assert answer.startswith("Sent to 2, review · OPERA") and answer.endswith("_v2.")
+
+
 def hide(world, content):
     world.settings_file.write_text(content, encoding="utf-8")
     world.restart()

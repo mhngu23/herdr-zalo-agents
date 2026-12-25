@@ -29,15 +29,18 @@ def test_never_a_pipe_of_another_pc():
 
 async def test_an_agent(pipe, herdr):
     assert await herdr.list_agents() == [Agent(
-        "term_65a77760e3b0a1", "w3:p2", "Opera · review", "claude", "idle", 9, "D:\\work",
-        "0b0f8c1e-1111-4222-8333-444455556666", "D:\\work\\sub")]
+        "term_65a77760e3b0a1", "w3:p2", "review", "claude", "idle", 9, "D:\\work",
+        "0b0f8c1e-1111-4222-8333-444455556666", "D:\\work\\sub", "work")]
 
 
 @pytest.mark.parametrize("changes, name", [
-    ({"name": "Paper"}, "Opera · Paper"),
-    ({"name": "a\x1b[2J\nb"}, "Opera · a [2J b"),
-    ({"tab_id": "w9:t9"}, "Opera · claude"),
-    ({"tab_id": "w9:t9", "workspace_id": "w9"}, "claude")])
+    ({"name": "Paper"}, "Paper"),
+    ({"name": "7"}, "7"),
+    ({"name": "a\x1b[2J\nb"}, "a [2J b"),
+    ({"tab_id": "w3:t7", "cwd": "D:\\work\\Paper review\\"}, "Paper review"),      # a tab that is only a number
+    ({"tab_id": "w9:t9"}, "work"),
+    ({"tab_id": "w9:t9", "cwd": "D:\\"}, "claude"),
+    ({"tab_id": "w9:t9", "cwd": None}, "claude")])
 async def test_the_name_of_an_agent(pipe, herdr, changes, name):
     pipe.agents = [agent(**changes)]
 
@@ -48,7 +51,7 @@ async def test_an_agent_of_which_little_is_known(pipe, herdr):
     pipe.agents = [{key: agent()[key] for key in ("terminal_id", "pane_id", "workspace_id", "tab_id", "focused",
                                                   "revision")} | {"agent_status": "new state", "cwd": None}]
 
-    assert await herdr.list_agents() == [Agent("term_65a77760e3b0a1", "w3:p2", "Opera · review", "", "unknown")]
+    assert await herdr.list_agents() == [Agent("term_65a77760e3b0a1", "w3:p2", "review", "", "unknown")]
 
 
 @pytest.mark.parametrize("session", [None, {"source": "x", "agent": "claude", "kind": "path", "value": "D:\\x"},

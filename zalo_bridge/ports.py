@@ -57,6 +57,7 @@ class Agent:
     folder: str = ""
     session_id: str | None = None       # Claude Code's id of the session, when Herdr knows it
     foreground_folder: str = ""         # of the program that runs in the pane, when Herdr knows it
+    project: str = ""                   # the last part of `folder`
 
 
 @dataclass(frozen=True)
@@ -110,7 +111,8 @@ class HerdrPort(Protocol):
 
 class ReplyReader(Protocol):
     def last_reply(self, agent: Agent) -> str | None:
-        """The last reply in the transcript of the agent's own session, or None when there is none."""
+        """The last reply in the transcript of the agent's own session. "" when the agent wrote none since
+        the last prompt, None when that can't be told."""
 
 
 class Clock(Protocol):

@@ -91,10 +91,10 @@ class HerdrPipe:
                 return {"type": "pong", "version": "0.9.5", "protocol": 22}
             case "agent.list":
                 return {"type": "agent_list", "agents": self.agents}
-            case "workspace.list":
-                return {"type": "workspace_list", "workspaces": [{"workspace_id": "w3", "label": "Opera"}]}
             case "tab.list":
-                return {"type": "tab_list", "tabs": [{"tab_id": "w3:t2", "workspace_id": "w3", "label": "review"}]}
+                return {"type": "tab_list", "tabs": [
+                    {"tab_id": "w3:t2", "workspace_id": "w3", "label": "review"},
+                    {"tab_id": "w3:t7", "workspace_id": "w3", "label": "7"}]}
             case "agent.read":
                 return {"type": "pane_read", "read": {"pane_id": params["target"], "source": params["source"],
                                                       "format": "text", "text": self.screen, "truncated": False}}

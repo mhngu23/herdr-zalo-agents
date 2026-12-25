@@ -160,6 +160,24 @@ async def test_an_agent_without_a_transcript_is_told_with_its_screen(two):
     assert await two.finish("t2") == ["2, Team, finished. The end of the screen:\nthe screen"]
 
 
+async def test_a_turn_that_ends_without_a_reply_is_told_in_one_line_without_the_screen(two):
+    interrupted = {"type": "user", "message": {"content": [{"type": "text", "text": "[Request interrupted by user]"}]}}
+    two.reply("t2", "I'll run the tests.", interrupted)
+    two.shows("t2", "the screen\n" + INPUT_BOX)
+
+    assert await two.finish("t2", "idle") == ["2, Team, stopped without a reply."]
+    assert await two.passes(20) == []
+    assert await two.says("last 2") == ["The end of the screen of 2, Team:\nthe screen"]
+
+
+async def test_a_transcript_that_does_not_show_how_the_turn_ended_is_not_taken_for_one_without_a_reply(two):
+    huge = {"type": "user", "message": {"content": [{"type": "tool_result", "content": "x" * 400_000}]}}
+    two.reply("t2", "Before", huge)         # over the limit of the test bridge
+    two.shows("t2", "the screen")
+
+    assert await two.finish("t2") == ["2, Team, finished. The end of the screen:\nthe screen"]
+
+
 async def test_banned_words_in_a_reply(busy):
     busy.zalo.refuse.append(ZaloError(423, "banned words"))
 
