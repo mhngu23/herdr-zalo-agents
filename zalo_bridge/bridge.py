@@ -95,8 +95,11 @@ class Bridge:
             case "esc":
                 await self._esc(command)
             case "answer":
-                raise CannotDo("Not sent: a message that starts with yes, no or pick is only for answering a request, "
-                               "and needs that request's code. To say it to agent 2, write \"2: yes ...\".")
+                raise CannotDo("Not sent: that looks like an answer to a request, and needs that request's code. "
+                               'To say it to agent 2, write "2: yes".')
+            case "for the pc":
+                raise CannotDo("Not sent: that command changes Claude Code itself or leaves the session. Use it on the "
+                               "PC.")
             case "shell":
                 raise CannotDo('Not sent: a text that starts with "!" would run as a shell command on the PC.')
             case "unclear":

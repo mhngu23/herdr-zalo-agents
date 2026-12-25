@@ -130,26 +130,54 @@ async def test_herdr_refuses_the_prompt(two, error, expected):
 
 
 @pytest.mark.parametrize("text", [
-    "yes", "no", "pick", "Yes", "yes K7QF", "YES k7qf", "no K7QF", "pick K7QF 2", "pick 2", "yes, do it", "yes.",
-    '"yes K7QF"', "yes: K7QF", "yes-K7QF", "yesK7QF", "pickK7QF 2", "yes\nK7QF", "no thanks",
+    "yes", "no", "pick", "Yes", "yes K7QF", "YES k7qf", "no K7QF", "pick K7QF 2", "pick 2", "yes.", '"yes K7QF"',
+    "yes: K7QF", "yes-K7QF", "yesK7QF", "pickK7QF 2", "yes\nK7QF", "yes K7Q", "yes K7-QF", "no K7QFF.", "pick K7QF",
+    "pick: K7Q, 2",
 ])
-async def test_an_answer_without_a_valid_code_is_never_forwarded(two, text):
+async def test_what_looks_like_an_answer_is_never_forwarded(two, text):
     await two.says("1")
 
     [answer] = await two.says(text)
 
-    assert "Not sent" in answer and "code" in answer
+    assert "Not sent" in answer and "code" in answer and '"2: yes"' in answer
     assert two.herdr.prompts == two.herdr.keys == []
 
 
 @pytest.mark.parametrize("text", ["nobody uses this function", "nothing", "yesterday's bug is back", "no-op it",
                                   "Picking a name is next", "list the open bugs", "esc 2 is broken", "20261226",
-                                  "help me", "http://example.org: look"])
+                                  "help me", "http://example.org: look", "no, use the other file",
+                                  "yes please go on", "yes, do it", "no\nuse the other file", "pick the second one",
+                                  "yes absolutely"])
 async def test_ordinary_text_is_a_prompt(two, text):
     await two.says("1")
 
     assert await two.says(text) == ["Sent to 1, Paper."]
     assert two.herdr.prompts == [("pane-of-t1", text)]
+
+
+@pytest.mark.parametrize("text", ["/clear", "/compact keep the API notes", "/code-review high", "/my-plugin:skill x",
+                                  "/mcp__github__review 12", "/etc/hosts is wrong", "what does /permissions do?"])
+async def test_skills_and_harmless_slash_commands_pass(two, text):
+    await two.says("1")
+
+    assert await two.says(text) == ["Sent to 1, Paper."]
+    assert two.herdr.prompts == [("pane-of-t1", text)]
+
+
+@pytest.mark.parametrize("command", [
+    "/permissions", "/allowed-tools", "/config", "/settings", "/hooks", "/mcp", "/plugin", "/add-dir D:\\", "/sandbox",
+    "/login", "/logout", "/exit", "/quit", "/Permissions", "/MCP disable all", "/model opus", "/config\nx",
+    "/perm", "/",       # Claude Code may complete the start of a name when enter is pressed
+    "/per\u200bmissions",
+])
+async def test_commands_that_change_claude_code_itself_are_not_sent(two, command):
+    await two.says("1")
+
+    for text in (command, f"2: {command}", f"\u200b {command}"):
+        [answer] = await two.says(text)
+        assert "Not sent" in answer and "PC" in answer
+
+    assert two.herdr.prompts == two.herdr.keys == []
 
 
 @pytest.mark.parametrize("text", ["10:30 is the meeting", "1:1 mapping", "2:", "2:  \n"])
@@ -189,7 +217,7 @@ async def test_a_message_without_text(two, text):
     assert two.herdr.prompts == []
 
 
-@pytest.mark.parametrize("text", ["last", "last 2", "show", "Show 2", "mute", "unmute 2"])
+@pytest.mark.parametrize("text", ["show", "Show 2"])
 async def test_a_command_that_is_still_to_come_is_not_a_prompt(two, text):
     await two.says("1")
 
