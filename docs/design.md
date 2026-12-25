@@ -1,6 +1,6 @@
 # Design: Herdr agents from Zalo
 
-Draft of 2026-12-26, before any code. One owner, one PC, one private Zalo chat.
+Agreed with the owner on 2026-12-26, before any code. One owner, one PC, one private Zalo chat.
 
 ## What a chat looks like
 
@@ -48,10 +48,11 @@ Bot   Allowed once: 3, Edunity.
 | `pick CODE 2` | Chooses option 2 of that one question |
 | `esc`, `esc 2` | Interrupts the agent's current turn |
 | `mute`, `unmute` | Stops or resumes messages nobody asked for |
+| `mute 2`, `unmute 2` | The same for agent 2's "finished" messages |
 | `shutdown` | Stops the bridge. It can only be started again on the PC |
 | `help` | This list |
 
-A number belongs to one agent until the bridge restarts and is never reused, so an old "2:" cannot reach
+A number belongs to one agent, also after a restart, and is never reused, so an old "2:" cannot reach
 a different agent. A command word is only read as one when it is the whole message. To send such a word as a
 prompt, write `2: list`. With no current agent, plain text goes nowhere and the bot asks you to pick one.
 
@@ -85,8 +86,8 @@ refuses a prompt while an agent waits at a dialog. The only keys the bridge can 
 an option it has just checked. There is no command for raw keys.
 
 **Permission requests.**
-- The message shows the whole request. A long one comes as several messages or a `.txt` file.
-- If the whole request cannot be shown, "yes" is not offered. You can still say no, or answer at the PC.
+- The message shows everything the dialog shows. A long one comes as two messages or a `.txt` file.
+- If the dialog is cut off, or the bridge cannot tell, "yes" is not offered. You can still say no, or answer at the PC.
 - "yes" only ever picks the plain, one-time "Yes". "Don't ask again" and "auto mode" are never offered.
 - Each request gets its own random code, valid for 15 minutes and usable once.
 - Just before pressing a key, the bridge checks that the same request is still on the screen. If anything
@@ -109,11 +110,11 @@ Vietnam and stays in the chat. For confidential work, mute the bridge or don't r
 That is about 100 a day.
 
 - Permission requests and questions are sent for every agent.
-- "Finished" is sent only for a turn you started from Zalo.
+- "Finished" is sent for every agent too, as the Telegram plugin does. `mute 2` silences one.
 - Nothing is sent for working, idle, started or closed. `list` shows those.
-- A long reply is cut to one message; `last` sends all of it.
-- The bridge counts what it sends. At 2400 it warns you once. From 2800 it sends only permission requests,
-  questions and answers to your commands.
+- A reply takes at most two messages. Of a longer one you get the ending; `last` sends all of it as a `.txt` file.
+- The bridge counts what it sends. At 2400 it warns you once, and "finished" is then sent only for agents you
+  prompted from Zalo.
 
 ## How it is built
 
@@ -123,7 +124,7 @@ Python 3.12 or newer, one process, `aiohttp` in a virtual environment inside thi
 |---|---|
 | `zalo` | Calls Zalo and polls for messages. Adapted from the client in `paper-review-teams-agent` |
 | `herdr` | Calls Herdr's pipe and follows its events |
-| `claude` | Reads the last reply and the full permission request |
+| `claude` | Reads the last reply |
 | `bridge` | Decides what to do. No network calls, so tests can cover all of it with a fake Zalo and a fake Herdr |
 | `mask` | Hides secrets |
 
@@ -145,14 +146,15 @@ and does not start with Windows.
 
 1. Pair, list, pick, last reply, prompt, "finished", permission requests and questions.
 2. A guide for creating the Zalo bot, and a first live test.
-3. `new`, only in folders you list and never with permissions bypassed.
-4. Files in, a screen view, quiet hours.
+3. Answering a question in your own words.
+4. `new`, only for folders directly inside `D:\Hoang-alien\Projects`, never with permissions bypassed.
+5. Photos and files from the phone, 20 MB at most, deleted after 7 days. A screen view and quiet hours.
 
-## Decisions for the owner
+## What the owner decided
 
-1. **May "yes" be given from the phone?** Recommended: yes, under the rules above.
-2. **May the bridge add one hook to your Claude Code settings?** Recommended: yes. It saves each permission
-   request to a file in this folder, so that the phone can show all of it. It decides nothing. It would apply to
-   all Claude sessions on this PC, and those requests can contain secrets, so files are deleted once answered.
-   Without it, a request that does not fit on the screen can only be refused from the phone.
-3. **English commands and messages?** Recommended: English. Prompts can be in any language.
+- "Yes" may be given from the phone, once per request and with a code that expires.
+- No hook in Claude Code's settings. A cut-off request can only be refused from the phone. The hook stays an
+  option if that turns out to be a nuisance.
+- All agents in Herdr are shown; folders can be hidden in a settings file.
+- Messages also come while the owner is at the PC. The bridge is started by hand.
+- One paired Zalo account. English commands and messages.
