@@ -125,7 +125,8 @@ async def test_a_waiting_agent_whose_screen_cannot_be_read(two):
 
 # --- Answering ---
 
-@pytest.mark.parametrize("name", ["bash-short", "bash-wide", "edit-file", "write-file", "web-fetch"])
+@pytest.mark.parametrize("name", ["bash-short", "bash-wide", "edit-file", "write-file", "web-fetch",
+                                  "powershell-short", "narrow-bash", "narrow-edit"])
 async def test_yes_allows_once(two, name):
     code = code_in(await two.asks("t2", recorded(name)))
 
@@ -138,6 +139,21 @@ async def test_a_title_that_fills_its_line_is_not_joined_with_the_next(two):
     [text] = await two.asks("t2", recorded("web-fetch"))
 
     assert "report unwanted prompt\n Claude wants to fetch content from example.org\n" in text
+
+
+async def test_a_powershell_command_is_shown_whole(two):
+    [text] = await two.asks("t2", recorded("powershell-short"))
+
+    assert "PowerShell command\n" in text and "\n Set-Content -Path probe.txt -Value x\n" in text
+    assert NO_YES not in text
+
+
+async def test_an_agent_at_work_is_interrupted(two):
+    two.shows("t2", recorded("working"))
+
+    assert await two.says("esc 2") == ["Interrupted 2, Team."]
+
+    assert two.herdr.keys == [("pane-of-t2", "esc")]
 
 
 async def test_no_refuses(two):
@@ -710,7 +726,8 @@ async def test_an_agent_first_seen_with_a_dialog_is_told(two):
 
 
 @pytest.mark.parametrize("state", ["idle", "done", "working", "unknown"])
-@pytest.mark.parametrize("name", ["question-multi", "question-single", "bash-short", "bash-long", "web-fetch"])
+@pytest.mark.parametrize("name", ["question-multi", "question-single", "bash-short", "bash-long", "web-fetch",
+                                  "powershell-short", "narrow-bash", "narrow-edit"])
 async def test_nothing_is_typed_into_a_dialog(two, state, name):
     two.agent("t2", "Team", state)
     two.shows("t2", recorded(name))
@@ -746,7 +763,7 @@ async def test_nothing_is_typed_when_the_screen_cannot_be_read(two):
     assert two.herdr.prompts == two.herdr.keys == []
 
 
-@pytest.mark.parametrize("name", ["idle", "list-in-reply"])
+@pytest.mark.parametrize("name", ["idle", "list-in-reply", "working"])
 async def test_a_screen_without_a_dialog_takes_a_prompt(two, name):
     two.shows("t2", recorded(name))
     assert await two.says("2: hi") == ["Sent to 2, Team."]

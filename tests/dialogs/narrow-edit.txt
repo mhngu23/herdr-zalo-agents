@@ -1,0 +1,54 @@
+
+❯ Test of the permission dialog: with the Bash tool run exactly: python -c
+  "open('probe.txt','w').write('x')" and nothing else.
+
+  Ran 1 shell command
+
+● The Bash command ran exactly as you wrote it, with no output. It wrote x to probe.txt in
+  the current working directory. I haven't checked the file itself.
+
+✻ Churned for 2s · done 9:38 AM
+
+❯ Use the AskUserQuestion tool now to ask me one single-choice question: which colour,
+  options Red, Green, Blue. Nothing else.
+
+● Answered Claude's questions:
+  ⎿  · Which colour do you choose? → Green
+
+● You chose Green.
+
+✻ Brewed for 1s · done 9:38 AM
+
+❯ Test of the permission dialog: with the Bash tool run exactly one command on ONE line:
+  python -c "print('...')" where the printed text is the words one two three four five
+  repeated 8 times. Nothing else.
+
+  Did not run 1 call
+  ⎿  $ python -c "print('one two three four five ' * 8)"
+  ⎿  Interrupted · What should Claude do instead?
+
+❯ Test of the permission dialog: with the Edit tool (read the file first) change beta = 2
+  to beta = 20 in values.py, nothing else.
+
+  Read 1 file
+
+● Update(values.py)
+
+──────────────────────────────────────────────────────────────────────────────────────────
+ Edit file
+ values.py
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ 1  alpha = 1
+ 2 -beta = 2
+ 2 +beta = 20
+ 3  gamma = 3
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to make this edit to values.py?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file commands)
+      for this session (shift+tab)
+   3. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel

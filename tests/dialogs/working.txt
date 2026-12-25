@@ -1,0 +1,56 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Haiku 5.5 with medium effort · Claude Max
+ ▝▝   ▝▝   ~\AppData\Local\Temp\claude\s\440520589350\scratchpad\throwaway
+
+  ✉ You've got mail · a letter from the Claude Code team · /letter to open
+
+❯ Test of the permission dialog: with the PowerShell tool (not Bash) run exactly: Set-Content -Path probe.txt -Value x   and nothing else. If you have no PowerShell tool, say so.
+
+  Did not run 1 call
+  ⎿  $ Set-Content -Path probe.txt -Value x
+  ⎿  Interrupted · What should Claude do instead?
+
+❯ Without any tool, write a 500 word story about a lighthouse.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+✢ Embellishing… (3s · ↓ 367 tokens · thought for 1s)
+  ⎿  Tip: Just want the answer? Run /focus now to hide the steps along the way
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Haiku 5.5  Context █░░░░░░░░░░░░░░░░░░░ 5% (53k/1M)
+  ⏸ manual mode on · esc to interrupt · ← 1 agent

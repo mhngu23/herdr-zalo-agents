@@ -21,7 +21,7 @@ FROM_AN_AGENT = r"(?: · from the [\w-]{1,60} agent)?"
 REPORT = "ctrl+x r to report unwanted prompt"
 # The first line of a permission request, and the question that belongs to it.
 PERMISSIONS = [(re.compile(rf" {title}{FROM_AN_AGENT}(?: {{2,}}{re.escape(REPORT)})?"), re.compile(question))
-               for title, question in [("Bash command", r" Do you want to proceed\?"),
+               for title, question in [("(?:Bash|PowerShell) command", r" Do you want to proceed\?"),
                                        ("Edit file", r" Do you want to make this edit to \S.*\?"),
                                        ("Create file", r" Do you want to create \S.*\?"),
                                        ("Fetch", r" Do you want to allow Claude to fetch this content\?")]]

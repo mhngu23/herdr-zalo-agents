@@ -1,0 +1,54 @@
+  asleep in a chair by the stove, her hands wrapped in gauze, the kettle still warm.
+
+  "You didn't have to come up in that," he said.
+
+  "Somebody had to," Ruth said, not opening her eyes. "The light was still there. It just
+  needed someone who remembered how it worked."
+
+  Dev looked up at the tower, where the lamp was still turning, slow and steady, painting
+  the morning fog with gold.
+
+✻ Cogitated for 6s · done 9:38 AM
+
+❯ Test of the permission dialog: with the Bash tool run exactly: python -c
+  "open('probe.txt','w').write('x')" and nothing else.
+
+  Ran 1 shell command
+
+● The Bash command ran exactly as you wrote it, with no output. It wrote x to probe.txt in
+  the current working directory. I haven't checked the file itself.
+
+✻ Churned for 2s · done 9:38 AM
+
+❯ Use the AskUserQuestion tool now to ask me one single-choice question: which colour,
+  options Red, Green, Blue. Nothing else.
+
+● Answered Claude's questions:
+  ⎿  · Which colour do you choose? → Green
+
+● You chose Green.
+
+✻ Brewed for 1s · done 9:38 AM
+
+❯ Test of the permission dialog: with the Bash tool run exactly one command on ONE line:
+  python -c "print('...')" where the printed text is the words one two three four five
+  repeated 8 times. Nothing else.
+
+● Printing the words one to five repeated eight times
+  ⎿  $ python -c "print('one two three four five ' * 8)"
+
+──────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Print the words one to five repeated eight times
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ python -c "print('one two three four five ' * 8)"
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don’t ask again for: python *
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
