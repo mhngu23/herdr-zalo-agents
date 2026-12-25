@@ -5,3 +5,4 @@ __pycache__/
 state/
 HANDOFF.md
 .scratch/
+.pytest_cache/

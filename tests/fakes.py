@@ -1,0 +1,90 @@
+"""Stand-ins for everything outside the bridge. They record all that goes out."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from zalo_bridge.ports import Agent, AgentGone, HerdrError, ZaloError
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.time = datetime(2026, 12, 26, 3, 0, tzinfo=UTC)
+
+    def now(self) -> datetime:
+        return self.time
+
+    def advance(self, seconds: float) -> None:
+        self.time += timedelta(seconds=seconds)
+
+
+class FakeZalo:
+    """Records what Zalo accepted. An error in `refuse` is raised by the next send."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str]] = []                   # chat, text
+        self.files: list[tuple[str, str, bytes, str]] = []      # chat, name, data, caption
+        self.refuse: list[ZaloError] = []
+
+    async def send_text(self, chat_id: str, text: str) -> None:
+        assert 0 < len(text) <= 2000, "Zalo takes 1 to 2000 characters"
+        self._maybe_refuse()
+        self.sent.append((chat_id, text))
+
+    async def send_file(self, chat_id: str, name: str, data: bytes, caption: str) -> None:
+        self._maybe_refuse()
+        self.files.append((chat_id, name, data, caption))
+
+    def _maybe_refuse(self) -> None:
+        if self.refuse:
+            raise self.refuse.pop(0)
+
+
+class FakeHerdr:
+    """Holds agents and screens, and records every call, prompt and key.
+
+    `refuse`, when set, is raised by every call."""
+
+    def __init__(self) -> None:
+        self.agents: list[Agent] = []
+        self.screens: dict[str, str] = {}                       # by pane
+        self.refuse: HerdrError | None = None
+        self.calls: list[str] = []
+        self.prompts: list[tuple[str, str]] = []                # pane, text
+        self.keys: list[tuple[str, str]] = []                   # pane, "esc" or a digit
+
+    async def list_agents(self) -> list[Agent]:
+        self._called("list_agents")
+        return list(self.agents)
+
+    async def read_screen(self, pane_id: str) -> str:
+        self._called("read_screen", pane_id)
+        return self.screens.get(pane_id, "")
+
+    async def prompt(self, pane_id: str, text: str) -> None:
+        self._called("prompt", pane_id)
+        self.prompts.append((pane_id, text))
+
+    async def press_esc(self, pane_id: str) -> None:
+        self._called("press_esc", pane_id)
+        self.keys.append((pane_id, "esc"))
+
+    async def press_digit(self, pane_id: str, digit: int) -> None:
+        assert type(digit) is int and 1 <= digit <= 9
+        self._called("press_digit", pane_id)
+        self.keys.append((pane_id, str(digit)))
+
+    def _called(self, method: str, pane_id: str | None = None) -> None:
+        self.calls.append(method)
+        if self.refuse:
+            raise self.refuse
+        if pane_id is not None and all(agent.pane_id != pane_id for agent in self.agents):
+            raise AgentGone(pane_id)
+
+
+class FakeReplies:
+    def __init__(self) -> None:
+        self.by_terminal: dict[str, str] = {}
+
+    def last_reply(self, agent: Agent) -> str | None:
+        return self.by_terminal.get(agent.terminal_id)
