@@ -2,23 +2,32 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from zalo_bridge import commands
 from zalo_bridge.commands import Command
+from zalo_bridge.mutes import Mutes
 from zalo_bridge.numbers import Numbers
+from zalo_bridge.outbox import LONGEST, Outbox, Sent, ending
 from zalo_bridge.pairing import Pairing
-from zalo_bridge.ports import (Agent, AgentBlocked, AgentGone, Clock, HerdrError, HerdrPort, ReplyReader, ZaloError,
+from zalo_bridge.ports import (Agent, AgentBlocked, AgentGone, Clock, HerdrError, HerdrEvent, HerdrPort, ReplyReader,
                                ZaloMessage, ZaloPort)
+from zalo_bridge.quota import TIGHT, Quota
 from zalo_bridge.settings import Settings
+from zalo_bridge.turns import Turns
 
 log = logging.getLogger(__name__)
 
 OLDEST = timedelta(minutes=2)
-LONGEST_TEXT = 2000
+LONGEST_REPLY = 2 * LONGEST         # with the line above it: two messages
 LONGEST_NAME = 40
+SCREEN_LINES = 30
+LOOK_AGAIN = timedelta(seconds=15)  # after Herdr could not be reached
+REFUSED = "Zalo refused the text because of a word in it. Read it on the PC."
 
 
 class CannotDo(Exception):
@@ -26,21 +35,55 @@ class CannotDo(Exception):
 
 
 class Bridge:
-    """Call `on_message` for one message at a time, and stop when `running` is False.
+    """Call `on_message` for each Zalo message, `on_event` for each Herdr event and `on_time` about
+    once a second. They may overlap: they wait for each other. Stop when `running` is False.
 
-    `pairing` is for the PC side: it makes the code to show, and resets the pairing."""
+    `secrets` are never sent, whatever they look like: give the bot token. `pairing` is for the PC
+    side: it makes the code to show, and resets the pairing."""
 
     def __init__(self, zalo: ZaloPort, herdr: HerdrPort, replies: ReplyReader, clock: Clock,
-                 state_folder: Path, settings: Settings) -> None:
-        self._zalo, self._herdr, self._replies, self._clock = zalo, herdr, replies, clock
+                 state_folder: Path, settings: Settings, secrets: Iterable[str] = ()) -> None:
+        self._herdr, self._replies, self._clock = herdr, replies, clock
         self.pairing = Pairing(state_folder, clock)
         self.running = True
         self._settings = settings
         self._numbers = Numbers(state_folder)
+        self._mutes = Mutes(state_folder)
+        self._quota = Quota(state_folder, clock)
+        self._outbox = Outbox(zalo, self.pairing, self._quota, clock, secrets)
+        self._turns = Turns()
+        self._look_again: datetime | None = None    # set when Herdr could not be asked
+        self._one_at_a_time = asyncio.Lock()
         self._current: int | None = None            # not saved: after a restart the owner chooses again
         self._told_old: datetime | None = None      # when the owner last heard that a message was too old
 
     async def on_message(self, message: ZaloMessage) -> None:
+        async with self._one_at_a_time:
+            sent = self._quota.sent
+            await self._message(message)
+            await self._warn_when_tight(sent)
+
+    async def on_event(self, event: HerdrEvent) -> None:
+        async with self._one_at_a_time:
+            if self.running:
+                await self._look(event)
+
+    async def on_time(self) -> None:
+        """What has to happen because time has passed."""
+        async with self._one_at_a_time:
+            if not self.running:
+                return
+            now = self._clock.now()
+            if self._look_again is not None:
+                if now < self._look_again:
+                    return
+                await self._look()
+            if self._turns.due(now) and not self._outbox.paused:
+                sent = self._quota.sent
+                await self._tell_finished()
+                await self._warn_when_tight(sent)
+
+    async def _message(self, message: ZaloMessage) -> None:
         if not self.running or not message.private:
             return
         owner = self.pairing.owner()
@@ -63,6 +106,7 @@ class Bridge:
             await self._refuse_old()
             return
         self._told_old = None
+        self._outbox.resume()
         try:
             await self._do(command)
         except CannotDo as reason:
@@ -74,7 +118,7 @@ class Bridge:
         if self._told_old is not None and abs(now - self._told_old) <= OLDEST:
             return
         if await self._say("Not done: that message was not from the last 2 minutes, and neither are any others that "
-                           "arrive with it. Send again what you still want."):
+                           "arrive with it. Send again what you still want.") is not Sent.NOTHING:
             self._told_old = now
 
     async def _do(self, command: Command) -> None:
@@ -87,9 +131,11 @@ class Bridge:
             case "list":
                 await self._list()
             case "choose":
-                agent = await self._agent(command.number)
-                self._current = command.number
-                await self._say(f"Now on {_label(command.number, agent)} ({_state(agent)}).")
+                await self._choose(command.number)
+            case "last":
+                await self._last(command)
+            case "mute" | "unmute":
+                await self._mute(command)
             case "prompt":
                 await self._prompt(command)
             case "esc":
@@ -115,15 +161,128 @@ class Bridge:
         if not agents:
             await self._say("No agents to show.")
             return
-        lines = [f"{number}  {_name(agent)} - {_state(agent)}" for number, agent in agents.items()]
+        lines = [f"{number}  {self._name(agent)} - {_state(agent)}"
+                 + (" (muted)" if number in self._mutes.agents else "") for number, agent in agents.items()]
         lines.append(f"Current: {self._current if self._current in agents else 'none'}")
-        for text in _join(lines):
-            await self._say(text)
+        if self._mutes.all:
+            lines.append('Muted: you only get answers. Write "unmute" to change that.')
+        await self._say("\n".join(lines))
+
+    async def _choose(self, number: int) -> None:
+        agent = await self._agent(number)
+        self._current = number
+        start = f"Now on {self._label(number, agent)} ({_state(agent)})."
+        what, text = await self._reply_of(agent)
+        if not text:
+            await self._say(start)
+            return
+        await self._say(self._with_reply(f"{start} {what}", text, number), notice=f"{start} {REFUSED}")
+
+    async def _last(self, command: Command) -> None:
+        number = self._number_for(command)
+        agent = await self._agent(number)
+        label = self._label(number, agent)
+        what, text = await self._reply_of(agent)
+        if not text:
+            waiting = f', is waiting for you. Write "show {number}" to see what it asks.'
+            raise CannotDo(f"There is no reply to show. {label}{waiting}" if agent.state == "blocked" else
+                           f"There is no reply to show from {label}.")
+        start = f"{what} of {label}:"
+        notice = f"{what} of {label}: {REFUSED}"
+        if _fits(start, text):
+            await self._say(f"{start}\n{text}", notice)
+        elif await self._outbox.send_file(f"reply-{number}.txt", text, f"{what} of {label}", notice) is Sent.NOTHING:
+            raise CannotDo(f"The reply of {label}, is too long for a message, and Zalo did not take the file.")
+
+    async def _mute(self, command: Command) -> None:
+        number, muted = command.number, command.kind == "mute"
+        label = "" if number is None else self._label(number, await self._agent(number))
+        try:
+            self._mutes.set(number, muted)
+        except OSError as error:
+            log.error("What is muted can't be saved: %s", type(error).__name__)
+            raise CannotDo("That can't be saved on the PC. Nothing was changed.") from None
+        if muted:
+            await self._say(f'Muted: no "finished" messages of {label}.' if label else
+                            'Muted: you only get answers. No agent can tell you that it waits. Write "unmute" to '
+                            "change that.")
+            return
+        still = "" if not self._mutes.all else ' Everything is still muted: write "unmute".'
+        if number is None and self._mutes.agents:
+            still = f" Still muted: {', '.join(map(str, sorted(self._mutes.agents)))}."
+        await self._say((f"Unmuted {label}." if label else "Unmuted.") + still)
+
+    async def _look(self, event: HerdrEvent | None = None) -> None:
+        """Take note of what the agents do now."""
+        now = self._clock.now()
+        try:
+            agents = await self._agents()
+        except CannotDo:                            # already logged; nobody asked, so nobody is told
+            self._look_again = now + LOOK_AGAIN
+            return
+        self._look_again = None
+        self._turns.look(agents, event, now)
+
+    async def _tell_finished(self) -> None:
+        await self._look()
+        if self._look_again is not None:
+            return
+        agents = await self._agents()
+        for number in self._turns.due(self._clock.now()):
+            if number in agents:
+                await self._tell_finish_of(number, agents[number])
+
+    async def _tell_finish_of(self, number: int, agent: Agent) -> None:
+        if self.pairing.owner() is None or self._mutes.silences_finish_of(number) \
+                or not self._quota.allows_finish_of(number):
+            self._turns.close(number)
+            return
+        what, text = await self._reply_of(agent)
+        if text and self._turns.is_repeat(number, text):
+            self._turns.close(number, text)
+            return
+        start = f"{self._label(number, agent)}, finished."
+        message = self._with_reply(f"{start} {what}", text, number) if text else f"{start} Its reply can't be read."
+        if await self._say(message, notice=f"{start} {REFUSED}") is Sent.NOTHING \
+                and self._turns.try_later(number, self._clock.now()):
+            return
+        self._turns.close(number, text)
+
+    async def _warn_when_tight(self, sent_before: int) -> None:
+        """Once a month, right after a message that Zalo accepted."""
+        if self.running and self._quota.sent != sent_before and self._quota.warning_is_due and not self._mutes.all:
+            if await self._say(f"{TIGHT} of about 3000 messages are used this month. From now on you only hear that "
+                               "an agent has finished when you sent it something from here. Requests still "
+                               "come.") is not Sent.NOTHING:
+                self._quota.warned()
+
+    async def _reply_of(self, agent: Agent) -> tuple[str, str]:
+        """What it is, and the text, masked; "" when there is nothing to show. A dialog on the screen
+        is not shown here: its text belongs to a request."""
+        text = self._outbox.clean(self._replies.last_reply(agent) or "").strip()
+        if text:
+            return "Last reply", text
+        if agent.state == "blocked":
+            return "", ""
+        try:
+            screen = self._outbox.clean(await self._herdr.read_screen(agent.pane_id))
+        except HerdrError as error:
+            log.error("Herdr did not read a screen: %s", error)
+            return "", ""
+        lines = [line.rstrip() for line in screen.strip().split("\n")]
+        return "The end of the screen", ending("\n".join(lines[-SCREEN_LINES:]), LONGEST - 200)
+
+    def _with_reply(self, start: str, text: str, number: int) -> str:
+        """In at most two messages; of a longer reply the ending, in one."""
+        if _fits(start, text):
+            return f"{start}:\n{text}"
+        start += f' is long, this is how it ends. Write "last {number}" for all of it:\n'
+        return start + ending(text, LONGEST - len(start))
 
     async def _prompt(self, command: Command) -> None:
         number = self._number_for(command)
         agent = await self._agent(number)
-        label = _label(number, agent)
+        label = self._label(number, agent)
         waiting = f'Not sent: {label}, is waiting for you. Write "show {number}" to see what it asks.'
         if agent.state == "blocked":
             raise CannotDo(waiting)
@@ -133,6 +292,8 @@ class Bridge:
             raise CannotDo(waiting) from None
         except HerdrError as error:
             raise _failed(label, error) from None
+        self._quota.prompted(number)
+        self._turns.prompted(number)
         await self._say(f"Sent to {label}.")
 
     async def _esc(self, command: Command) -> None:
@@ -140,7 +301,7 @@ class Bridge:
         pressed while a turn runs."""
         number = self._number_for(command)
         agent = await self._agent(number)
-        label = _label(number, agent)
+        label = self._label(number, agent)
         if agent.state == "blocked":
             raise CannotDo(f'Not interrupted: {label}, is waiting for you, and esc would answer it. Write '
                            f'"show {number}" to see what it asks.')
@@ -188,17 +349,18 @@ class Bridge:
         """A time in the future means that one of the clocks is wrong, so the real age is unknown."""
         return message.sent_at is not None and abs(self._clock.now() - message.sent_at) <= OLDEST
 
-    async def _say(self, text: str) -> bool:
-        """Send a text to the owner, and to nobody else. True when Zalo accepted it."""
-        owner = self.pairing.owner()
-        if owner is None:
-            return False
-        try:
-            await self._zalo.send_text(owner.chat_id, text)
-        except ZaloError as error:
-            log.error("Zalo did not take a message: %s", error)
-            return False
-        return True
+    async def _say(self, text: str, notice: str | None = None) -> Sent:
+        """Send a text to the owner, and to nobody else. `notice` replaces it when Zalo refuses its words."""
+        return await (self._outbox.send(text) if notice is None else self._outbox.send(text, notice))
+
+    def _label(self, number: int, agent: Agent) -> str:
+        return f"{number}, {self._name(agent)}"
+
+    def _name(self, agent: Agent) -> str:
+        """On one line and not too long, as names can come from the title of a terminal. Masked before
+        it is cut."""
+        name = " ".join(self._outbox.clean(agent.name).split()) or "(no name)"
+        return name if len(name) <= LONGEST_NAME else name[:LONGEST_NAME - 3] + "..."
 
 
 def _failed(label: str, error: HerdrError) -> CannotDo:
@@ -208,26 +370,9 @@ def _failed(label: str, error: HerdrError) -> CannotDo:
     return CannotDo(f"Herdr reported a problem with {label}. It may not have arrived. Check before you send it again.")
 
 
-def _label(number: int, agent: Agent) -> str:
-    return f"{number}, {_name(agent)}"
-
-
-def _name(agent: Agent) -> str:
-    """On one line and not too long, as names can come from the title of a terminal."""
-    name = " ".join(agent.name.split()) or "(no name)"
-    return name if len(name) <= LONGEST_NAME else name[:LONGEST_NAME - 3] + "..."
-
-
 def _state(agent: Agent) -> str:
     return "WAITING FOR YOU" if agent.state == "blocked" else agent.state
 
 
-def _join(lines: list[str]) -> list[str]:
-    """The lines in as few texts as Zalo's limit allows."""
-    texts = [lines[0]]
-    for line in lines[1:]:
-        if len(texts[-1]) + 1 + len(line) <= LONGEST_TEXT:
-            texts[-1] += "\n" + line
-        else:
-            texts.append(line)
-    return texts
+def _fits(start: str, text: str) -> bool:
+    return len(start) + 2 + len(text) <= LONGEST_REPLY

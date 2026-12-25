@@ -38,7 +38,8 @@ class ZaloPort(Protocol):
         """The next message, or None when none came in time."""
 
     async def send_text(self, chat_id: str, text: str) -> None:
-        """Send at most 2000 characters. Returns once Zalo has accepted them."""
+        """Send at most 2000 characters, as plain text: nothing in it may be taken for formatting.
+        Returns once Zalo has accepted them."""
 
     async def send_file(self, chat_id: str, name: str, data: bytes, caption: str) -> None: ...
 
@@ -54,7 +55,7 @@ class Agent:
     state: str                  # "working", "idle", "done", "blocked" or "unknown"
     state_change: int = 0       # Herdr's number for the last change of state
     folder: str = ""
-    session_id: str | None = None
+    session_id: str | None = None       # Claude Code's id of the session, when Herdr knows it
 
 
 @dataclass(frozen=True)
@@ -89,7 +90,8 @@ class HerdrPort(Protocol):
 
     async def list_agents(self) -> list[Agent]: ...
 
-    async def read_screen(self, pane_id: str) -> str: ...
+    async def read_screen(self, pane_id: str) -> str:
+        """What the screen shows, as plain text."""
 
     async def prompt(self, pane_id: str, text: str) -> None: ...
 

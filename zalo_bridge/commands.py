@@ -10,7 +10,10 @@ HELP = """\
 list - the agents and their numbers
 2 - choose agent 2; what you write next goes to it
 2: text - send a text to agent 2 only
+last, last 2 - the last reply again
 esc, esc 2 - interrupt the agent
+mute 2, unmute 2 - no "finished" messages for agent 2, or have them again
+mute, unmute - the same for everything you did not ask for
 shutdown - stop the bridge; it can only be started again on the PC
 help - this list"""
 

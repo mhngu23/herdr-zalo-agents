@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+import json
+import uuid
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from fakes import FakeClock, FakeHerdr, FakeReplies, FakeZalo
+from fakes import FakeClock, FakeHerdr, FakeZalo
 from zalo_bridge.bridge import Bridge
-from zalo_bridge.ports import Agent, ZaloMessage
+from zalo_bridge.claude import ClaudeReplies
+from zalo_bridge.ports import Agent, AgentsChanged, StateChanged, ZaloMessage
 from zalo_bridge.settings import read_settings
 
 OWNER = "owner-1"
+TOKEN = "1459232241454765289:" + "RCgNxpkzTvAAHf3kJd9sLq2mN8pR4tV6wX0yZ1bC3dE5fGhIjKlMnOpQrStUv"
 
 
 class World:
@@ -23,18 +28,21 @@ class World:
         self.clock = FakeClock()
         self.zalo = FakeZalo()
         self.herdr = FakeHerdr()
-        self.replies = FakeReplies()
+        self.projects = state_folder.parent / "projects"        # of Claude Code
+        self.sessions: dict[str, str] = {}                      # by terminal
         self.restart()
 
     def restart(self) -> None:
         """A new bridge on the same state folder, as after stopping and starting the program."""
-        self.bridge = Bridge(self.zalo, self.herdr, self.replies, self.clock, self.state_folder,
-                             read_settings(self.settings_file))
+        self.bridge = Bridge(self.zalo, self.herdr, ClaudeReplies(self.projects, most_bytes=300_000), self.clock,
+                             self.state_folder, read_settings(self.settings_file), [TOKEN])
 
     def agent(self, terminal: str, name: str = "", state: str = "idle", folder: str = "D:\\work",
-              pane: str = "") -> None:
+              pane: str = "", kind: str = "claude") -> None:
         """Open an agent, or change the one in that terminal."""
-        new = Agent(terminal, pane or f"pane-of-{terminal}", name, "claude", state, folder=folder)
+        self.changes = getattr(self, "changes", 0) + 1
+        new = Agent(terminal, pane or f"pane-of-{terminal}", name, kind, state, self.changes, folder,
+                    self.sessions.get(terminal))
         agents = self.herdr.agents
         for index, agent in enumerate(agents):
             if agent.terminal_id == terminal:
@@ -44,6 +52,45 @@ class World:
 
     def close(self, terminal: str) -> None:
         self.herdr.agents = [agent for agent in self.herdr.agents if agent.terminal_id != terminal]
+
+    def reply(self, terminal: str, *records: str | dict, folder: str = "D--work") -> None:
+        """Give the agent a session with this transcript: a prompt, then replies or raw records."""
+        session = self.sessions[terminal] = str(uuid.uuid4())
+        lines = [{"type": "user", "message": {"content": "do it"}}]
+        lines += [record if isinstance(record, dict) else
+                  {"type": "assistant", "message": {"content": [{"type": "text", "text": record}]}}
+                  for record in records]
+        path = self.projects / folder / f"{session}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        self.herdr.agents = [replace(agent, session_id=session) if agent.terminal_id == terminal else agent
+                             for agent in self.herdr.agents]
+
+    async def turns(self, terminal: str, state: str) -> None:
+        """The agent's state changes, and Herdr says so."""
+        [agent] = [agent for agent in self.herdr.agents if agent.terminal_id == terminal]
+        self.agent(terminal, agent.name, state, agent.folder, agent.pane_id, agent.kind)
+        await self.bridge.on_event(StateChanged(agent.pane_id, state))
+
+    async def passes(self, seconds: float) -> list[str]:
+        """Time passes. Returns the texts that went out meanwhile."""
+        before = len(self.zalo.sent)
+        for _ in range(int(seconds * 2)):
+            self.clock.advance(0.5)
+            await self.bridge.on_time()
+        return [text for _, text in self.zalo.sent[before:]]
+
+    async def finish(self, terminal: str, state: str = "done", seconds: float = 6) -> list[str]:
+        """The agent works for ten seconds and stops. Returns the texts that went out."""
+        before = len(self.zalo.sent)
+        await self.turns(terminal, "working")
+        await self.passes(10)
+        await self.turns(terminal, state)
+        await self.passes(seconds)
+        return [text for _, text in self.zalo.sent[before:]]
+
+    async def connects(self) -> None:
+        await self.bridge.on_event(AgentsChanged())
 
     async def says(self, text: str, user: str = OWNER, chat: str | None = None, private: bool = True,
                    age: float = 0) -> list[str]:
@@ -81,6 +128,7 @@ async def two(paired: World) -> World:
     paired.agent("t1", "Paper")
     paired.agent("t2", "Team", "working")
     await paired.says("list")
+    await paired.connects()
     paired.zalo.sent.clear()
     paired.herdr.calls.clear()
     return paired

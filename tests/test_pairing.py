@@ -173,7 +173,7 @@ async def test_a_group_gets_no_message_even_when_the_owner_writes_there(paired, 
     b'{"user_id": "owner-1"}', b'{"user_id": "", "chat_id": ""}', b'{"user_id": 1, "chat_id": 2}',
 ], ids=lambda content: repr(content[:24]))
 async def test_a_damaged_pairing_file_means_nobody_is_paired(paired, caplog, content):
-    [file] = paired.state_folder.iterdir()
+    file = paired.state_folder / "pairing.json"
     file.write_bytes(content)
     paired.restart()
 
@@ -201,7 +201,7 @@ async def test_a_pairing_that_cannot_be_saved_does_not_count(world, monkeypatch,
 
 async def test_a_failed_write_leaves_the_old_file_whole(paired, monkeypatch):
     from zalo_bridge.state import read_json, write_json
-    [file] = paired.state_folder.iterdir()
+    file = paired.state_folder / "pairing.json"
     before = read_json(file)
 
     def power_cut(*_):

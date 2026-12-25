@@ -83,11 +83,3 @@ class FakeHerdr:
             raise self.refuse_in[method]
         if pane_id is not None and all(agent.pane_id != pane_id for agent in self.agents):
             raise AgentGone(pane_id)
-
-
-class FakeReplies:
-    def __init__(self) -> None:
-        self.by_terminal: dict[str, str] = {}
-
-    def last_reply(self, agent: Agent) -> str | None:
-        return self.by_terminal.get(agent.terminal_id)

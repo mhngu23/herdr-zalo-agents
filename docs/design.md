@@ -47,7 +47,7 @@ Bot   Allowed once: 3, Edunity.
 | `yes CODE`, `no CODE` | Answers that one permission request |
 | `pick CODE 2` | Chooses option 2 of that one question |
 | `esc`, `esc 2` | Interrupts the agent's current turn |
-| `mute`, `unmute` | Stops or resumes messages nobody asked for |
+| `mute`, `unmute` | Stops or resumes all messages you did not ask for, requests included |
 | `mute 2`, `unmute 2` | The same for agent 2's "finished" messages |
 | `shutdown` | Stops the bridge. It can only be started again on the PC |
 | `help` | This list |
@@ -63,6 +63,7 @@ On this PC, with Herdr 0.9.5 and Claude Code 2.1.358:
 - Plain Python can call Herdr's named pipe and subscribe to its events. No Go and no extra library needed.
 - Herdr gives the exact Claude session of a pane, so the right transcript can be read for the last reply.
   The Telegram plugin does the same, and falls back to the newest transcript in the folder without a session.
+  The bridge does not: that one can be another agent's. It shows the end of the screen instead.
 - **A permission dialog can hide part of the command.** For a 60-line command the dialog showed only the end,
   and the transcript did not hold the command until the dialog was answered. A Claude Code `PermissionRequest`
   hook did receive all of it.
@@ -85,8 +86,15 @@ one-time code shown on the PC, valid for 10 minutes and 5 tries. Everyone else g
 refuses a prompt while an agent waits at a dialog. The only keys the bridge can press are `esc` and the digit of
 an option it has just checked. There is no command for raw keys.
 `esc` is only pressed while a turn runs: at a dialog it would be an answer. A text that starts with "!" is refused,
-because Claude Code runs it as a shell command. Any text that starts with "yes", "no" or "pick" counts as an
-answer to a request and is never passed on; `2: yes, go on` sends it as a prompt.
+because Claude Code runs it as a shell command.
+"yes", "no" or "pick" alone, or followed by one short word that could be a code, also a mistyped one, counts as an
+answer to a request and is never passed on as a prompt; `2: yes` sends it as one. A sentence such as "no, use the
+other file" is a normal prompt.
+Skills and commands such as `/clear` and `/compact` are passed on. Claude Code's own commands that change
+permissions, settings, tools, accounts or folders, or leave the session, are refused in any case and also as
+`2: /...`: `/permissions`, `/allowed-tools`, `/config`, `/settings`, `/hooks`, `/mcp`, `/plugin`, `/add-dir`,
+`/sandbox`, `/model`, `/login`, `/logout`, `/exit`, `/quit` and their like. So is the start of such a name, because
+Claude Code may complete it. The list is `FOR_THE_PC` in `zalo_bridge/commands.py`.
 
 **Permission requests.**
 - The message shows everything the dialog shows. A long one comes as two messages or a `.txt` file.
@@ -116,8 +124,12 @@ That is about 100 a day.
 - "Finished" is sent for every agent too, as the Telegram plugin does. `mute 2` silences one.
 - Nothing is sent for working, idle, started or closed. `list` shows those.
 - A reply takes at most two messages. Of a longer one you get the ending; `last` sends all of it as a `.txt` file.
-- The bridge counts what it sends. At 2400 it warns you once, and "finished" is then sent only for agents you
-  prompted from Zalo.
+- The bridge counts what it sends, per month in Vietnam time. At 2400 it warns you once, and "finished" is then sent
+  only for agents you prompted from Zalo that month.
+- An agent has finished when it is `done`, or `idle` for 5 seconds after working. A message Zalo did not take is
+  tried again up to four times, over about 80 minutes.
+- When Zalo says there were too many messages, nothing is sent for an hour or until your next message. When it
+  refuses a text for a word in it, you get a short notice instead.
 
 ## How it is built
 
@@ -128,6 +140,8 @@ Python 3.12 or newer, one process, `aiohttp` in a virtual environment inside thi
 | `zalo` | Calls Zalo and polls for messages. Adapted from the client in `paper-review-teams-agent` |
 | `herdr` | Calls Herdr's pipe and follows its events |
 | `claude` | Reads the last reply |
+| `turns` | Notices when an agent has finished |
+| `outbox` | The only way to the owner: masks, splits and counts |
 | `bridge` | Decides what to do. No network calls, so tests can cover all of it with a fake Zalo and a fake Herdr |
 | `mask` | Hides secrets |
 
