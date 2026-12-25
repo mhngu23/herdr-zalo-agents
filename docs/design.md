@@ -1,38 +1,43 @@
 # Design: Herdr agents from Zalo
 
-Agreed with the owner on 2026-12-26, before any code. One owner, one PC, one private Zalo chat.
+Agreed with the owner on 2026-12-26, and brought up to date with what was built. One owner, one PC, one private Zalo chat.
 
 ## What a chat looks like
 
 ```
 You   list
-Bot   1  Opera Paper Review      idle
-      2  teamsagent              working
-      3  Edunity                 waiting for you
+Bot   1  Paper review · opera - idle
+      2  teamsagent - working
+      3  website · edunity - WAITING FOR YOU
       Current: 1
 
 You   2
 Bot   Now on 2, teamsagent (working). Last reply:
-      "All tests pass. I'm updating the guide..."
+      All tests pass. I'm updating the guide...
 
 You   also check the README links
 Bot   Sent to 2, teamsagent.
 
 You   1: summarise the open review comments
-Bot   Sent to 1, Opera Paper Review.
+Bot   Sent to 1, Paper review · opera.
 
-Bot   1, Opera Paper Review, finished:
-      "There are four open comments..."
+Bot   1, Paper review · opera, finished. Last reply:
+      There are four open comments...
 
-Bot   3, Edunity, asks for permission.
-      Bash:
-        git push origin fix/upload
-      Reply "yes K7QF" to allow this once, or "no K7QF".
-      The code works for 15 minutes.
+Bot   3, website · edunity, asks for permission:
+      (all that the dialog on the PC shows, with the command)
+
+      yes K7QF - allow it this once
+      no K7QF - refuse it
+      The code works once, for 15 minutes.
 
 You   yes K7QF
-Bot   Allowed once: 3, Edunity.
+Bot   Allowed this once: 3, website · edunity.
 ```
+
+An agent is called by its name in Herdr, else by the label of its tab unless that is only a number, else by the last
+part of its folder. That last part, the project, follows where it fits in 40 characters or another agent has the same
+name. A longer name loses its middle, but never the part that tells two agents apart.
 
 ## Commands
 
@@ -79,7 +84,7 @@ while the bridge is off arrive later, and whether your Zalo ID stays the same.
 
 ## Safety rules
 
-**Who.** Only paired Zalo IDs, and only in a private chat. Nobody is paired at the start. Pairing takes a
+**Who.** Only the one paired Zalo account, and only in its private chat. Nobody is paired at the start. Pairing takes a
 one-time code shown on the PC, valid for 10 minutes and 5 tries. Everyone else gets no answer.
 
 **What can be sent to an agent.** Text goes through Herdr's `agent.prompt` only, never to a shell. Herdr itself
@@ -110,7 +115,8 @@ Claude Code may complete it. The list is `FOR_THE_PC` in `zalo_bridge/commands.p
   and an answer in your own words are for the PC.
 - When Zalo refuses the text for a word in it, you can still say no, but not yes.
 - "yes" only ever picks the plain, one-time "Yes". "Don't ask again" and "auto mode" are never offered.
-- Each request gets its own random code, valid for 15 minutes and usable once.
+- Each request gets its own random code, valid for 15 minutes and usable once. Five wrong codes in 10 minutes cancel all
+  open ones, and so does a restart.
 - Just before pressing a key, the bridge checks that the same request is still on the screen. If anything
   changed, it presses nothing and says so. A gap of some milliseconds remains if you answer at the PC at that
   very moment.
@@ -140,6 +146,8 @@ That is about 100 a day.
   only for agents you prompted from Zalo that month.
 - An agent has finished when it is `done`, or `idle` for 5 seconds after working. A message Zalo did not take is
   tried again up to four times, over about 80 minutes.
+- When a Claude agent stops without a reply, such as after `no` or `esc`, you get one line that says so, without its
+  screen. `last` shows the end of the screen.
 - When Zalo says there were too many messages, nothing is sent for an hour or until your next message. When it
   refuses a text for a word in it, you get a short notice instead.
 
@@ -152,6 +160,11 @@ Python 3.12 or newer, one process, `aiohttp` in a virtual environment inside thi
 | `zalo` | Calls Zalo and polls for messages. Adapted from the client in `paper-review-teams-agent` |
 | `herdr` | Calls Herdr's pipe and follows its events |
 | `claude` | Reads the last reply |
+| `ports` | What the bridge needs from Zalo, Herdr, the reply reader and the clock |
+| `commands` | Reads what you wrote, and holds the list of refused Claude Code commands |
+| `pairing` | The one account that may use the bridge |
+| `numbers`, `mutes`, `quota` | What is kept for each agent and month, saved through `state` |
+| `settings` | The hidden folders |
 | `turns` | Notices when an agent has finished |
 | `waits` | Notices when an agent may be asking something |
 | `dialogs` | Reads a dialog from the screen, and decides if "yes" or `pick` can be offered |
@@ -189,8 +202,8 @@ nothing is sent to that agent.
 
 ## Order of work
 
-1. Pair, list, pick, last reply, prompt, "finished", permission requests and questions.
-2. A guide for creating the Zalo bot, and a first live test.
+1. Pair, list, pick, last reply, prompt, "finished", permission requests and questions. Done.
+2. A [guide](guide.md) for creating the Zalo bot (written), and a first live test with it (still to do).
 3. Answering a question in your own words.
 4. `new`, only for folders directly inside `D:\Hoang-alien\Projects`, never with permissions bypassed.
 5. Photos and files from the phone, 20 MB at most, deleted after 7 days. A screen view and quiet hours.
