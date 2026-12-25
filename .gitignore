@@ -6,3 +6,4 @@ state/
 HANDOFF.md
 .scratch/
 .pytest_cache/
+.claude/worktrees/
