@@ -98,18 +98,25 @@ because Claude Code runs it as a shell command.
 answer to a request and is never passed on as a prompt; `2: yes` sends it as one. A sentence such as "no, use the
 other file" is a normal prompt.
 Skills and commands such as `/clear` and `/compact` are passed on. Claude Code's own commands that change
-permissions, settings, tools, accounts or folders, or leave the session, are refused in any case and also as
+permissions, settings, tools, accounts or folders, send the conversation away, or rewind or leave the session, are
+refused in any case and also as
 `2: /...`: `/permissions`, `/allowed-tools`, `/config`, `/settings`, `/hooks`, `/mcp`, `/plugin`, `/add-dir`,
 `/sandbox`, `/model`, `/login`, `/logout`, `/exit`, `/quit` and their like. So is the start of such a name, because
-Claude Code may complete it. The list is `FOR_THE_PC` in `zalo_bridge/commands.py`.
+Claude Code may complete it. The list is `FOR_THE_PC` in `zalo_bridge/commands.py`. `exit`, `quit` and `:q` without a
+slash are refused too when they are the whole text, as Claude Code may take them for `/exit`.
 
 **Permission requests.**
-- The message shows everything the dialog shows. A long one comes as two messages or a `.txt` file.
+- The message shows everything the dialog shows, except what is masked. A long one comes as two messages or a `.txt`
+  file.
+- Its lines are those of the screen. A long line that Claude Code wrapped is not joined again: the bridge can't tell a
+  wrap from a line break for sure, and a command joined to the comment before it would look like a part of that.
+- If anything in it was masked, there is no "yes" and no `pick`: what looks like a secret can be a part of the command.
 - If the dialog is cut off, or the bridge cannot tell, "yes" is not offered. You can still say no, or answer at the PC.
 - "yes" needs a dialog that looks exactly like a recorded one of Claude Code 2.1.358: a shell command ("Bash command"
   or "PowerShell command"), a file edit, a new file or a web fetch. Any other gets no "yes" until its screen is
-  recorded and added to `zalo_bridge/dialogs.py`. So does one with hidden lines, a line that touches the edge without going on in the next,
-  characters that can't be shown, or a rule, title or option in an unexpected place.
+  recorded and added to `zalo_bridge/dialogs.py`. So does one with hidden lines, a line that touches
+  the edge without going on in the next,
+  characters that can't be shown or are written from right to left, or a rule, title or option in an unexpected place.
 - The line under the title, such as "Run the tests", is written by the agent. It proves nothing about the command.
 - A question can be answered with `pick` when it is a single one with one choice. Several questions at once, tick boxes
   and an answer in your own words are for the PC.
@@ -125,7 +132,9 @@ Claude Code may complete it. The list is `FOR_THE_PC` in `zalo_bridge/commands.p
 **Old messages.** A message more than 2 minutes old when it arrives is not acted on. The bot says so.
 
 **Secrets.** Tokens, keys, passwords and `.env`-style values are masked in everything sent. This is pattern
-matching and can miss some. If something in a permission request was masked, the message says so.
+matching and can miss some. On a screen a secret can go on in the next line. So it is also looked for with the lines
+joined, and each part is masked where it stands. Of a private key without its end, only the lines that look like one are
+masked. If something in a request was masked, you can still refuse it, and the message says why there is no "yes".
 
 **Log.** Each command is logged with who, when and its kind, not its text.
 
@@ -189,9 +198,14 @@ and does not start with Windows. In the project's folder, with the Python of its
 | `python -m zalo_bridge reset-pairing` | Forgets the paired account. Stop and start the bridge for a new code |
 
 The token comes only from `ZALO_BOT_TOKEN` in `.env`, hidden folders from `settings.toml`. The bridge writes only to
-`state`, its log `bridge.log` included. When Zalo or Herdr is away, it tries again, less and less often: up to a
+`state`, its log `bridge.log` included, and that lock. When Zalo or Herdr is away, it tries again, less
+and less often: up to a
 minute apart for Zalo and 10 seconds for Herdr. When a pane is scrolled up on the PC, its live screen can't be read, so
 nothing is sent to that agent.
+
+Only one bridge runs for a folder, and only one for a token, also from a second checkout: two would take each other's
+messages. The lock for the token is an empty file in the user's temp folder, named after a hash of the token. When
+`mutes.json` is damaged, nothing is muted and the log says so.
 
 ## Left out
 

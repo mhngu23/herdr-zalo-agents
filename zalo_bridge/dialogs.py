@@ -43,7 +43,8 @@ UNKNOWN = "I don't fully recognise it"
 @dataclass(frozen=True)
 class Dialog:
     text: str                       # exactly as on the screen: the same text means the same dialog
-    shown: str                      # the same for the owner: short rules, full lines joined again
+    shown: str                      # the same for the owner, line by line, with short rules
+    width: int                      # of the screen's part that it is drawn on
     kind: str = ""                  # "permission", "question", or "" when it may be anything
     subject: str = ""               # the part that differs when it asks something else
     yes: int | None = None          # the digit of the option that is exactly "Yes"
@@ -77,7 +78,7 @@ def find_dialog(screen: str, *, claude: bool, blocked: bool) -> Dialog | None:
         return None
     if not claude:
         if blocked or _looks_like_a_dialog([line for line in lines if line][-15:]):
-            return Dialog("\n".join(lines), "\n".join(lines).strip("\n"),
+            return Dialog("\n".join(lines), "\n".join(lines).strip("\n"), max(map(cells, lines)),
                           doubt="I only know the requests of Claude Code")
         return None
     if not blocked and not _looks_like_a_dialog(lines):
@@ -89,7 +90,7 @@ def _read(lines: list[str]) -> Dialog:
     tops = [row for row, line in enumerate(lines) if SOLID.fullmatch(line)]
     # With several, the first: better too much than a request without its start.
     dialog = lines[tops[0]:] if tops else lines
-    width = max(map(len, filter(_is_rule, dialog)), default=max(map(_cells, dialog)))
+    width = max(map(len, filter(_is_rule, dialog)), default=max(map(cells, dialog)))
     kind = _kind(dialog)
     yes, options, doubt = None, {}, ""
     try:
@@ -102,8 +103,9 @@ def _read(lines: list[str]) -> Dialog:
             yes = _permission(dialog)
     except _Doubt as reason:
         doubt = str(reason)
-    return Dialog("\n".join(dialog), _for_the_owner(dialog, width), kind, _subject(dialog, bool(tops)), yes, options,
-                  doubt)
+    # Its lines are not joined: a comment and the command after it would look like one comment.
+    shown = "\n".join("-----" if _is_rule(line) else line for line in dialog).strip("\n")
+    return Dialog("\n".join(dialog), shown, width, kind, _subject(dialog, bool(tops)), yes, options, doubt)
 
 
 def _permission(dialog: list[str]) -> int:
@@ -174,29 +176,16 @@ def _check_that_all_is_shown(dialog: list[str], width: int) -> None:
     if any(unicodedata.category(char) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") for line in dialog
            for char in line):
         raise _Doubt("it holds characters that can't be shown")
+    if any(unicodedata.bidirectional(char) in ("R", "AL", "AN") for line in dialog for char in line):
+        raise _Doubt("it holds letters written from right to left, which can change the order of what you see")
     for row, line in enumerate(dialog):
         if _is_rule(line) or (row == 1 and line.endswith(f"  {REPORT}")):       # that one stands at the right
             continue
         following = dialog[row + 1] if row + 1 < len(dialog) else ""
         # A long line goes on in the next, after the space where it was broken.
-        goes_on = _cells(line) == width - 1 and line.startswith(" │ ") and re.match(r" │  \S", following)
-        if "…" in line or (_cells(line) >= width - 1 and not goes_on):
+        goes_on = cells(line) == width - 1 and line.startswith(" │ ") and re.match(r" │  \S", following)
+        if "…" in line or (cells(line) >= width - 1 and not goes_on):
             raise _Doubt("a line may be cut off at the edge")
-
-
-def _for_the_owner(dialog: list[str], width: int) -> str:
-    """Full lines are joined with the next, or a secret that goes on there would not be recognised."""
-    shown: list[str] = []
-    full = False
-    for line in dialog:
-        if _is_rule(line):
-            shown.append("-----")
-        elif full:
-            shown[-1] += re.sub(r"^ │ ?| +", "", line, count=1)
-        else:
-            shown.append(line)
-        full = not _is_rule(line) and not line.endswith(f"  {REPORT}") and _cells(line) >= width - 1
-    return "\n".join(shown).strip("\n")
 
 
 def _kind(dialog: list[str]) -> str:
@@ -222,7 +211,7 @@ def _is_rule(line: str) -> bool:
     return bool(SOLID.fullmatch(line) or DASHED.fullmatch(line))
 
 
-def _cells(line: str) -> int:
+def cells(line: str) -> int:
     """How wide the terminal draws it."""
     return sum(0 if unicodedata.combining(char) else 2 if unicodedata.east_asian_width(char) in "WF" else 1
                for char in line)

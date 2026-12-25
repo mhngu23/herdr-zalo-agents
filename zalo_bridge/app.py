@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import logging
 import msvcrt
 import os
 import re
 import sys
+import tempfile
 import traceback
 from collections.abc import Callable, Coroutine, Iterator
 from contextlib import aclosing, contextmanager
@@ -101,7 +103,7 @@ async def run(folder: Path, socket_path: str, show: Show, *, api: str = API, del
     if not socket_path.strip():
         raise CannotStart("Herdr is not here. Start this in a Herdr pane.")
     state = folder / "state"
-    with _only_one(state), _logging(state, token, log_to_pane):
+    with _only_one(state, token), _logging(state, token, log_to_pane):
         async with aiohttp.ClientSession() as session:
             zalo, herdr = Zalo(session, token, Seen(state), api=api), Herdr(socket_path)
             replies = ClaudeReplies(projects or Path.home() / ".claude" / "projects")
@@ -266,13 +268,22 @@ def _settings(folder: Path) -> Settings:
 
 
 @contextmanager
-def _only_one(state: Path) -> Iterator[None]:
+def _only_one(state: Path, token: str) -> Iterator[None]:
+    """One for this folder, and one for this bot: two programs with one token take each other's
+    messages. That lock is in the user's temp folder, where a second checkout finds it too."""
+    bot = hashlib.sha256(token.encode()).hexdigest()[:32]
+    with _locked(state / "bridge.lock"), _locked(Path(tempfile.gettempdir()) / f"zalo-bridge-{bot}.lock"):
+        yield
+
+
+@contextmanager
+def _locked(path: Path) -> Iterator[None]:
     """Windows lets go of the lock when the program ends, however that happens."""
     try:
-        state.mkdir(parents=True, exist_ok=True)
-        file = open(state / "bridge.lock", "ab")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        file = open(path, "ab")
     except OSError as error:
-        raise CannotStart(f"{state} can't be written to ({type(error).__name__}).") from None
+        raise CannotStart(f"{path.parent} can't be written to ({type(error).__name__}).") from None
     with file:
         file.seek(0)
         try:

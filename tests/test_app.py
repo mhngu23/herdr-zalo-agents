@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import sys
+import tempfile
 from contextlib import asynccontextmanager
 
 import pytest
@@ -23,6 +24,14 @@ READ_ONLY = {"ping", "agent.list", "tab.list", "events.subscribe"}
 def folder(tmp_path):
     (tmp_path / ".env").write_text(f"ZALO_BOT_TOKEN={TOKEN}\n", encoding="utf-8")
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def shared(tmp_path_factory, monkeypatch):
+    """In place of the user's own temp folder."""
+    folder = tmp_path_factory.mktemp("shared")
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+    return folder
 
 
 class Pane:
@@ -224,6 +233,28 @@ async def test_only_one_at_a_time(folder, server, pipe, pane):
         with pytest.raises(CannotStart, match="already"):
             await app.run(folder, pipe.name, pane, api=server.address)
     async with running(folder, server, pipe, Pane()) as again:
+        await asyncio.sleep(0.3)
+        assert not again.done()
+
+
+async def test_only_one_with_the_same_token_also_from_another_folder(folder, server, pipe, pane, shared):
+    server.works()
+    other = folder / "second checkout"
+    other.mkdir()
+    (other / ".env").write_text(f"ZALO_BOT_TOKEN={TOKEN}\n", encoding="utf-8")
+    async with running(folder, server, pipe, pane):
+        await pane.shows("bot.Agents")
+        with pytest.raises(CannotStart, match="already"):
+            await asyncio.wait_for(app.run(other, pipe.name, Pane(), api=server.address), 5)
+        names = [path.name for path in shared.iterdir()]
+        assert names and not any(part in name for part in TOKEN.split(":") for name in names)
+
+        (other / ".env").write_text(f"ZALO_BOT_TOKEN={TOKEN}x\n", encoding="utf-8")
+        async with running(other, server, pipe, Pane()) as another_bot:
+            await asyncio.sleep(0.3)
+            assert not another_bot.done()
+    (other / ".env").write_text(f"ZALO_BOT_TOKEN={TOKEN}\n", encoding="utf-8")
+    async with running(other, server, pipe, Pane()) as again:
         await asyncio.sleep(0.3)
         assert not again.done()
 

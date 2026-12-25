@@ -8,7 +8,7 @@ from zalo_bridge.ports import AgentBlocked, AgentGone, HerdrError, ZaloError
 async def test_a_number_chooses_the_agent_for_plain_text(two):
     [answer] = await two.says(" 2 ")
     assert answer == "Now on 2, Team (working)."
-    assert two.herdr.prompts == []
+    assert two.herdr.prompts == two.herdr.keys == []
 
     [answer] = await two.says("also check the README links\nand Tiếng Việt: được không?")
     assert answer == "Sent to 2, Team."
@@ -37,7 +37,7 @@ async def test_plain_text_without_a_current_agent_goes_nowhere(two):
     [answer] = await two.says("do it")
 
     assert "Not sent" in answer and '"list"' in answer
-    assert two.herdr.prompts == []
+    assert two.herdr.prompts == two.herdr.keys == []
 
 
 async def test_after_a_restart_no_agent_is_current(two):
@@ -47,7 +47,7 @@ async def test_after_a_restart_no_agent_is_current(two):
     [answer] = await two.says("do it")
 
     assert "Not sent" in answer
-    assert two.herdr.prompts == []
+    assert two.herdr.prompts == two.herdr.keys == []
 
 
 async def test_a_new_pairing_starts_without_a_current_agent(two):
@@ -58,7 +58,7 @@ async def test_a_new_pairing_starts_without_a_current_agent(two):
     [answer] = await two.says("do it", user="new-phone")
 
     assert "Not sent" in answer
-    assert two.herdr.prompts == []
+    assert two.herdr.prompts == two.herdr.keys == []
 
 
 @pytest.mark.parametrize("text", ["9", "9: hi", "0: hi", "esc 9"])
@@ -76,7 +76,7 @@ async def test_after_a_choice_that_failed_text_does_not_reach_the_agent_before(t
 
     await two.says("push it")
 
-    assert two.herdr.prompts == []
+    assert two.herdr.prompts == two.herdr.keys == []
 
 
 async def test_after_a_choice_that_came_too_late_text_does_not_reach_the_agent_before(two):
@@ -85,7 +85,7 @@ async def test_after_a_choice_that_came_too_late_text_does_not_reach_the_agent_b
 
     await two.says("push it", age=100)
 
-    assert two.herdr.prompts == []
+    assert two.herdr.prompts == two.herdr.keys == []
 
 
 async def test_the_current_agent_is_gone(two):
@@ -98,7 +98,7 @@ async def test_the_current_agent_is_gone(two):
     [answer] = await two.says("list")
     assert answer.endswith("Current: none")
 
-    assert two.herdr.prompts == []
+    assert two.herdr.prompts == two.herdr.keys == []
 
 
 async def test_a_waiting_agent_gets_no_prompt(two):
@@ -156,7 +156,9 @@ async def test_ordinary_text_is_a_prompt(two, text):
 
 
 @pytest.mark.parametrize("text", ["/clear", "/compact keep the API notes", "/code-review high", "/my-plugin:skill x",
-                                  "/mcp__github__review 12", "/etc/hosts is wrong", "what does /permissions do?"])
+                                  "/mcp__github__review 12", "/etc/hosts is wrong", "what does /permissions do?",
+                                  "/run", "/ship", "/design", "/review", "/init", "/plan it", "/security-review",
+                                  "exit code 1 again", "quit the loop early", ":q is vim"])
 async def test_skills_and_harmless_slash_commands_pass(two, text):
     await two.says("1")
 
@@ -169,6 +171,10 @@ async def test_skills_and_harmless_slash_commands_pass(two, text):
     "/login", "/logout", "/exit", "/quit", "/Permissions", "/MCP disable all", "/model opus", "/config\nx",
     "/perm", "/",       # Claude Code may complete the start of a name when enter is pressed
     "/per\u200bmissions",
+    "/auto-mode-setup", "/background", "/bg", "/stop", "/restart", "/update", "/project", "/skills", "/reload-skills",
+    "/import", "/rewind", "/checkpoint", "/undo", "/branch", "/bug", "/feedback", "/share", "/heapdump",
+    "/rate-limit-options",
+    "exit", "quit", ":q", ":q!", ":wq", ":wq!", "Exit", "QUIT", ":Q", "e\u200bxit",
 ])
 async def test_commands_that_change_claude_code_itself_are_not_sent(two, command):
     await two.says("1")
@@ -187,7 +193,7 @@ async def test_what_may_or_may_not_name_an_agent_goes_nowhere(two, text):
     [answer] = await two.says(text)
 
     assert "Not sent" in answer
-    assert two.herdr.prompts == []
+    assert two.herdr.prompts == two.herdr.keys == []
 
 
 @pytest.mark.parametrize("text", ["!del file", "1: !del file", "1:  ! del file", "\x1b!del", "\u200b!del",
@@ -198,7 +204,7 @@ async def test_a_shell_command_is_not_sent(two, text):
     [answer] = await two.says(text)
 
     assert "Not sent" in answer and '"!"' in answer
-    assert two.herdr.prompts == []
+    assert two.herdr.prompts == two.herdr.keys == []
 
 
 async def test_control_characters_do_not_reach_the_terminal(two):
@@ -214,7 +220,7 @@ async def test_a_message_without_text(two, text):
     [answer] = await two.says(text)
 
     assert "no text" in answer
-    assert two.herdr.prompts == []
+    assert two.herdr.prompts == two.herdr.keys == []
 
 
 async def test_esc_interrupts_the_current_or_a_given_agent(two):
@@ -226,6 +232,31 @@ async def test_esc_interrupts_the_current_or_a_given_agent(two):
 
     assert two.herdr.keys == [("pane-of-t2", "esc")] * 2
     assert two.herdr.prompts == []
+
+
+@pytest.mark.parametrize("method, error, expected", [
+    ("read_screen", AgentGone("no pane"), "Not interrupted: 2, Team, is gone."),
+    ("read_screen", HerdrError("pipe"), "Not interrupted: the screen of 2, Team, can't be read, so it may be waiting "
+                                        "for you."),
+    ("press_esc", AgentGone("no pane"), "Not interrupted: 2, Team, is gone."),
+    ("press_esc", HerdrError("pipe"), "Herdr reported a problem with 2, Team. It may not have been interrupted. Write "
+                                      '"last 2" to see what it does.'),
+])
+async def test_esc_that_fails_has_its_own_words(two, method, error, expected):
+    two.herdr.refuse_in[method] = error
+
+    assert await two.says("esc 2") == [expected]
+
+    assert two.herdr.prompts == two.herdr.keys == []
+
+
+async def test_esc_without_the_input_line_has_its_own_words(two):
+    two.shows("t2", "Something else")
+
+    [answer] = await two.says("esc 2")
+
+    assert answer.startswith("Not interrupted: I don't see the input line") and "Not sent" not in answer
+    assert two.herdr.prompts == two.herdr.keys == []
 
 
 async def test_esc_without_a_current_agent(two):

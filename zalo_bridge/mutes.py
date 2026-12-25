@@ -22,9 +22,8 @@ class Mutes:
             if data is not None:
                 self._take(data)
         except (OSError, ValueError, KeyError, TypeError) as error:
-            log.error("%s can't be read (%s), so everything is muted. Write \"unmute\" to the bot.", self._file,
-                      type(error).__name__)
-            self.all = True
+            # Not the other way round: a request that nobody hears of would wait for hours.
+            log.error("%s can't be read (%s), so nothing is muted.", self._file, type(error).__name__)
 
     def silences_finish_of(self, number: int) -> bool:
         return self.all or number in self.agents

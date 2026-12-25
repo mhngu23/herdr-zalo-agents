@@ -74,14 +74,15 @@ ever allowed, and no answer never means yes.
 
 - **"yes" works for** shell commands (Bash and PowerShell), file edits, new files and web fetches of Claude Code.
 - **You can only refuse** everything else: MCP tools, notebooks, plan approval, folder trust, and any request that
-  doesn't fit on the screen of the PC. A wider or higher pane helps with that last one.
+  doesn't fit on the screen of the PC. A wider or higher pane helps with that last one. The same goes for a request in
+  which something was masked, as you don't see all of it.
 - **"yes" is for this one time.** "Don't ask again" and "auto mode" are never offered.
 - **`pick` works for** a single question with one choice. Several questions at once, tick boxes and answers in your own
   words are for the PC.
 - **For agents other than Claude Code** you get the state and can send prompts, but not say yes.
 
-Some things are never passed on: commands that change Claude Code itself, such as `/permissions` or `/config`, and texts
-that start with `!`, which would run in a shell.
+Some things are never passed on: commands that change Claude Code itself, such as `/permissions` or `/config`, `exit` and
+`quit` alone, and texts that start with `!`, which would run in a shell.
 
 ## Hide a project
 

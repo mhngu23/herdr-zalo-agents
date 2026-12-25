@@ -39,14 +39,17 @@ ANSWER = re.compile(rf"\W*(?:(?:yes|no|pick)(?:[\W_]+{CODE})?|(?:yes|no|pick)[a-
                     rf"|pick[\W_]*{CODE}[\W_]+[0-9]+)\W*", re.IGNORECASE)
 
 # Claude Code's own commands that change permissions, settings, tools, accounts or folders, open the
-# session to other devices, or end or leave it. "approvals" is Codex's.
+# session to other devices, send the conversation away, or end, rewind or leave it. "approvals" is Codex's.
 FOR_THE_PC = """
-    add-dir advisor agents allowed-tools app approvals cd chrome config continue desktop effort exit extra-usage fast
-    fewer-permission-prompts hooks ide install-github-app install-slack-app keybindings keybindings-help login logout
-    marketplace mcp memory model output-style permissions plugins privacy-settings quit rc reload-plugins
-    remote-control remote-env resume sandbox settings setup-bedrock setup-vertex statusline teleport terminal-setup
-    theme tp trust tui update-config upgrade usage-credits vim voice web-setup
+    add-dir advisor agents allowed-tools app approvals auto-mode-setup background bg branch bug cd checkpoint chrome
+    config continue desktop effort exit extra-usage fast feedback fewer-permission-prompts heapdump hooks ide import
+    install-github-app install-slack-app keybindings keybindings-help login logout marketplace mcp memory model
+    output-style permissions plugins privacy-settings project quit rate-limit-options rc reload-plugins reload-skills
+    remote-control remote-env restart resume rewind sandbox settings setup-bedrock setup-vertex share skills statusline
+    stop teleport terminal-setup theme tp trust tui undo update update-config upgrade usage-credits vim voice web-setup
 """.split()
+# Without a slash, and only as the whole text: Claude Code may take these for "/exit".
+LEAVE = {"exit", "quit", ":q", ":q!", ":wq", ":wq!"}
 
 
 @dataclass(frozen=True)
@@ -58,7 +61,7 @@ class Command:
     - "yes", "no", "pick": the answer to the request with this `code`; "pick" has the option in `number`
     - "answer": looks like an answer to a request, but isn't written as one
     - "shell": a prompt that Claude Code would run as a shell command
-    - "for the pc": a slash command that changes Claude Code itself
+    - "for the pc": a command that changes Claude Code itself or leaves it
     - "unclear": may or may not name an agent, such as "10:30 is fine"
     - "empty": no text"""
 
@@ -104,10 +107,10 @@ def _prompt(number: int | None, text: str) -> Command:
 
 def _is_for_the_pc(text: str) -> bool:
     """Also for the start of such a name, as Claude Code may complete it when enter is pressed."""
-    if text[0] != "/":
-        return False
-    name = "".join(char for char in text.split()[0][1:] if unicodedata.category(char) != "Cf").lower()
-    return any(command.startswith(name) for command in FOR_THE_PC)
+    text = "".join(char for char in text if unicodedata.category(char) != "Cf").strip().lower()
+    if not text.startswith("/"):
+        return text in LEAVE
+    return any(command.startswith(text.split()[0][1:]) for command in FOR_THE_PC)
 
 
 def _clean(text: str) -> str:

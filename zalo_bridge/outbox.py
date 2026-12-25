@@ -44,6 +44,10 @@ class Outbox:
         recognised."""
         return self._mask(tidy(text))
 
+    def clean_screen(self, text: str, width: int = 0) -> str:
+        """The same for a screen, or a dialog on it: lines stay lines, and a secret is found across them."""
+        return self._mask(self._mask.on_screen(tidy(text), width))
+
     async def send(self, text: str, notice: str = "Zalo refused my answer because of a word in it. Your message was "
                                                   "read; look at the PC for what came of it.") -> Sent:
         """In as few messages as possible. `notice` goes out instead when Zalo refuses the words."""

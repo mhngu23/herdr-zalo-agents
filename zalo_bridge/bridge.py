@@ -13,7 +13,7 @@ from pathlib import Path
 from zalo_bridge import commands
 from zalo_bridge.codes import BadCode, Codes, Request
 from zalo_bridge.commands import Command
-from zalo_bridge.dialogs import Dialog, find_dialog, input_line
+from zalo_bridge.dialogs import Dialog, cells, find_dialog, input_line
 from zalo_bridge.mask import tidy
 from zalo_bridge.mutes import Mutes
 from zalo_bridge.numbers import Numbers
@@ -307,10 +307,11 @@ class Bridge:
             return "", ""
         if agent.state == "blocked" or _dialog_in(screen, agent) is not None:
             return "", ""
+        width = max(map(cells, screen.split("\n")))
         box = input_line(screen)
         if box is not None:
             screen = "\n".join(screen.split("\n")[:box])
-        lines = [line.rstrip() for line in self._outbox.clean(screen).strip().split("\n")]
+        lines = [line.rstrip() for line in self._outbox.clean_screen(screen, width).strip().split("\n")]
         return "The end of the screen", ending("\n".join(lines[-SCREEN_LINES:]), LONGEST - 200)
 
     def _with_reply(self, start: str, text: str, number: int) -> str:
@@ -325,7 +326,7 @@ class Bridge:
         agent = await self._agent(number)
         label = _label(number, agent)
         waiting = f'Not sent: {label}, is waiting for you. Write "show {number}" to see what it asks.'
-        await self._check_that_it_takes_input(agent, label, waiting)
+        await self._check_that_it_takes_input(agent, label, waiting, "Not sent")
         try:
             await self._herdr.prompt(agent.pane_id, command.text)
         except AgentBlocked:
@@ -346,28 +347,34 @@ class Bridge:
             raise CannotDo(f"Not interrupted: {label}, is not working ({agent.state}).")
         await self._check_that_it_takes_input(
             agent, label, f'Not interrupted: {label}, is waiting for you, and esc would answer it. Write '
-                          f'"show {number}" to see what it asks.')
+                          f'"show {number}" to see what it asks.', "Not interrupted")
         try:
             await self._herdr.press_esc(agent.pane_id)
+        except AgentGone as error:
+            raise _failed(label, error, "Not interrupted") from None
         except HerdrError as error:
-            raise _failed(label, error) from None
+            log.error("Herdr did not take a key: %s", error)
+            raise CannotDo(f"Herdr reported a problem with {label}. It may not have been interrupted. Write "
+                           f'"last {number}" to see what it does.') from None
         await self._say(f"Interrupted {label}.")
 
-    async def _check_that_it_takes_input(self, agent: Agent, label: str, waiting: str) -> None:
-        """With a dialog on the screen, a text and the enter after it would answer that."""
+    async def _check_that_it_takes_input(self, agent: Agent, label: str, waiting: str, refused: str) -> None:
+        """With a dialog on the screen, a text and the enter after it would answer that. `refused` starts
+        the other reasons."""
         if agent.state == "blocked":
             raise CannotDo(waiting)
         try:
             screen = await self._herdr.read_screen(agent.pane_id)
         except AgentGone as error:
-            raise _failed(label, error) from None
+            raise _failed(label, error, refused) from None
         except HerdrError as error:
             log.error("Herdr did not read a screen: %s", error)
-            raise CannotDo(f"Not sent: the screen of {label}, can't be read, so it may be waiting for you.") from None
+            raise CannotDo(f"{refused}: the screen of {label}, can't be read, so it may be waiting for "
+                           "you.") from None
         if _dialog_in(screen, agent) is not None:
             raise CannotDo(waiting)
         if agent.kind == CLAUDE and input_line(screen) is None:
-            raise CannotDo(f"Not sent: I don't see the input line on the screen of {label}. Look at it on the PC.")
+            raise CannotDo(f"{refused}: I don't see the input line on the screen of {label}. Look at it on the PC.")
 
     async def _dialog_of(self, agent: Agent) -> Dialog | None:
         return _dialog_in(await self._herdr.read_screen(agent.pane_id), agent)
@@ -448,19 +455,21 @@ class Bridge:
         yes, options, doubt = dialog.yes, tuple(dialog.options), dialog.doubt
         if agent.state != "blocked" and not doubt:
             yes, options, doubt = None, (), "Herdr doesn't say that it waits"
-        request = Request(number, agent.terminal_id, agent.state, agent.state_change, dialog, yes, options, doubt)
         asks = {"permission": "asks for permission", "question": "has a question"}
         start = f"{_label(number, agent)}, {asks.get(dialog.kind, 'is waiting for you')}"
-        shown = self._outbox.clean(dialog.shown)
-        masked = shown != tidy(dialog.shown)
-        message = f"{start}:\n{shown}\n\n{_answers(request, code, masked)}"
-        if not masked and self._outbox.clean(message) != message:       # only seen with the words around it
-            message = f"{start}:\n{shown}\n\n{_answers(request, code, masked=True)}"
+        shown = self._outbox.clean_screen(dialog.shown, dialog.width)
+        request = Request(number, agent.terminal_id, agent.state, agent.state_change, dialog, yes, options, doubt)
+        message = f"{start}:\n{shown}\n\n{_answers(request, code)}"
+        # What looks like a secret can be a part of the command. Some are only seen with the words around them.
+        if shown != tidy(dialog.shown) or self._outbox.clean(message) != message:
+            doubt = "something in it was masked, so you don't see all of it" + (f"; also, {doubt}" if doubt else "")
+            request = replace(request, yes=None, options=(), doubt=doubt)
+            message = f"{start}:\n{shown}\n\n{_answers(request, code)}"
         notice = f"{start}. {REFUSED}\n\n{_refusal(code, dialog)}"
         sent = Sent.ALL
         if len(message) > LONGEST_REPLY:
             sent = await self._outbox.send_file(f"request-{number}.txt", shown, start, notice)
-            message = f"{start}. All that its screen shows is in the file.\n\n{_answers(request, code, masked)}"
+            message = f"{start}. All that its screen shows is in the file.\n\n{_answers(request, code)}"
         if sent is Sent.ALL:
             sent = await self._say(message, notice)
         if sent is Sent.NOTICE:
@@ -603,10 +612,10 @@ def _shortened(name: str) -> str:
     return f"{name[:20].rstrip()}...{name[23 - LONGEST_NAME:].lstrip()}"
 
 
-def _failed(label: str, error: HerdrError) -> CannotDo:
+def _failed(label: str, error: HerdrError, refused: str = "Not sent") -> CannotDo:
     if isinstance(error, AgentGone):
-        return CannotDo(f"Not sent: {label}, is gone.")
-    log.error("Herdr did not take a prompt or a key: %s", error)
+        return CannotDo(f"{refused}: {label}, is gone.")
+    log.error("Herdr did not take a prompt: %s", error)
     return CannotDo(f"Herdr reported a problem with {label}. It may not have arrived. Check before you send it again.")
 
 
@@ -614,16 +623,15 @@ def _dialog_in(screen: str, agent: Agent) -> Dialog | None:
     return find_dialog(screen, claude=agent.kind == CLAUDE, blocked=agent.state == "blocked")
 
 
-def _answers(request: Request, code: str, masked: bool) -> str:
+def _answers(request: Request, code: str) -> str:
     """What the owner can do. Only what is offered here is accepted."""
-    lines = ["Something in it was masked: you don't see all of it."] if masked else []
     if request.yes is not None:
-        lines.append(f"yes {code} - allow it this once")
+        answer = f"yes {code} - allow it this once"
     elif request.options:
-        lines.append(f"pick {code} 1 - choose option 1; you can pick 1 to {len(request.options)}")
+        answer = f"pick {code} 1 - choose option 1; you can pick 1 to {len(request.options)}"
     else:
-        lines.append(f"You can only refuse it here: {request.doubt}. Anything else on the PC.")
-    return "\n".join([*lines, _refusal(code, request.dialog)])
+        answer = f"You can only refuse it here: {request.doubt}. Anything else on the PC."
+    return f"{answer}\n{_refusal(code, request.dialog)}"
 
 
 def _refusal(code: str, dialog: Dialog) -> str:

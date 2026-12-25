@@ -257,16 +257,19 @@ async def test_mute_for_an_unknown_agent(busy):
     assert "no agent 9" in answer
 
 
-@pytest.mark.parametrize("content", ["", "[]", "{}", '{"all": 0, "agents": []}', '{"all": false, "agents": ["2"]}'])
-async def test_a_damaged_mutes_file_mutes_everything_and_list_says_so(busy, content):
+@pytest.mark.parametrize("content", ["", "[]", "{}", '{"all": 0, "agents": []}', '{"all": false, "agents": ["2"]}',
+                                     '{"all": true, "agents'])
+async def test_with_a_damaged_mutes_file_nothing_is_muted_and_that_is_logged(busy, caplog, content):
     (busy.state_folder / "mutes.json").write_text(content)
     busy.restart()
     await busy.connects()
 
-    assert await busy.finish("t2") == []
+    assert "mutes.json" in caplog.text and "nothing is muted" in caplog.text
+    assert await busy.finish("t2") == [DONE_2]
     [answer] = await busy.says("list")
-    assert "Muted" in answer
-    assert await busy.says("unmute") == ["Unmuted."]
+    assert "uted" not in answer
+    await busy.says("mute 2")
+    assert await busy.finish("t2") == []
 
 
 async def test_a_mute_that_cannot_be_saved(busy, monkeypatch):

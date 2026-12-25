@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from fakes import INPUT_BOX
+from fakes import INPUT_BOX, WIDTH
 from zalo_bridge.ports import HerdrError, ZaloError
 
 BANNED = ZaloError(423, "banned words")
@@ -106,6 +106,27 @@ async def test_the_input_box_is_not_part_of_the_screen_that_is_shown(two):
     two.herdr.screens["pane-of-t1"] = "Running tests\n" + INPUT_BOX
 
     assert await two.says("last 1") == ["The end of the screen of 1, Paper:\nRunning tests"]
+
+
+SECRET = "abcdefghijklmnopqrstuvwxyz"
+
+
+@pytest.mark.parametrize("command, indent", [
+    ("API_KEY={}", ""), ("API_KEY={}", "  "), ("DB_PASSWORD='{}'", "     "), ("sk-{}", "  "),
+    ("Authorization: Bearer {}", "  "), ("mysql -u root -p{}", ""), ("API_KEY={}", " │ "), ("Bearer {}", " │ "),
+])
+async def test_a_secret_on_the_screen_is_masked_also_when_it_goes_on_in_the_next_line(two, command, indent):
+    command = command.format(SECRET)
+    for cut in range(command.index(SECRET), len(command)):
+        for edge in (0, 2):         # some lines end a little before the edge
+            first, rest = f"{indent}{'x' * (WIDTH - edge - len(indent) - cut - 1)} {command[:cut]}", command[cut:]
+            two.herdr.screens["pane-of-t1"] = f"{first.rstrip()}\n{indent}{rest} yy\n  the next line\n{INPUT_BOX}"
+
+            [answer] = await two.says("last 1")
+
+            seen = answer.replace("\n", "").replace("│", "").replace(" ", "")
+            assert not [at for at in range(20) if SECRET[at:at + 6] in seen], (cut, answer)
+            assert "[redacted]" in answer and answer.endswith("yy\n  the next line")
 
 
 async def test_a_reply_after_a_huge_tool_result_is_found_and_one_before_is_not(two):

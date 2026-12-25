@@ -54,6 +54,12 @@ async def shown(two, text):
     ("sshpass -p 'hunter2!' ssh deploy@host", "sshpass -p '[redacted]' ssh deploy@host"),
     ("-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\nrest", "[redacted]\nrest"),
     ("text\n-----BEGIN PRIVATE KEY-----\nMIIEow\nMIIB", "text\n[redacted]"),
+    # a key without its end: the lines that look like one
+    ("-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0A1B\n\nMIIEow+/\nab3=\nand then",
+     "[redacted]\nand then"),
+    ("-----BEGIN PRIVATE KEY-----\n" + "aB3d" * 12 + "' > key.pem; del x", "[redacted]' > key.pem; del x"),
+    ('"-----BEGIN PRIVATE KEY-----\\nMIIEow+/abc\\nMIIB', '"[redacted]'),
+    ("  1 -----BEGIN PRIVATE KEY-----\n  2 MIIEow+/abc\n  3 MIIB\n  4 the end", "1 [redacted]\n  4 the end"),
     ("curl https://api.telegram.org/bot" + OTHER_BOT + "/getMe", "curl https://api.telegram.org/bot[redacted]/getMe"),
     (f"curl https://bot-api.zaloplatforms.com/bot{TOKEN}/getMe",
      "curl https://bot-api.zaloplatforms.com/bot[redacted]/getMe"),
@@ -68,6 +74,8 @@ async def shown(two, text):
     (f"  1. Yes {ANTHROPIC}\n  2. No", "1. Yes sk-…OpQr\n  2. No"),
     # and invisible characters don't help a secret through
     ("sk-abcdefghij\u200bklmnopqrs\x1btuvwx", "sk-…uvwx"),
+    *[(f"sk-abcdefghij{char}klmnopqrstuvwx", "sk-…uvwx")
+      for char in "\u00ad\u061c\u200d\u200e\u202e\u2064\u2066\U000e0041"],
 ])
 async def test_a_secret_is_masked(two, text, expected):
     assert await shown(two, text) == expected
@@ -112,7 +120,9 @@ async def test_a_secret_in_a_name_is_masked_also_when_the_name_is_cut(two):
             assert "abcdef" not in answer and TOKEN[:6] not in answer
 
 
-@pytest.mark.parametrize("piece", ["token-", "a-b.", "eyJ-", "x://", "-----BEGIN PRIVATE", "mysql ", "secret\n",
+@pytest.mark.parametrize("piece", ["token-", "a-b.", "eyJ-", "x://", "-----BEGIN PRIVATE",
+                                   "-----BEGIN PRIVATE KEY-----\n", "-----BEGIN PRIVATE KEY-----A ",
+                                   "mysql ", "secret\n",
                                    "1234567890\n", "| token ", "a" * 50, " \t"])
 async def test_masking_a_long_text_does_not_hang(two, piece):
     two.reply("t1", "x" + piece * (200_000 // len(piece)))

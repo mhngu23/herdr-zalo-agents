@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+
+from zalo_bridge.dialogs import cells
 
 MARK = "[redacted]"
 SHORTEST_EXACT = 8      # a shorter one would hide ordinary text
@@ -25,6 +27,19 @@ KEY = (r"(?<![A-Za-z0-9_.-])(?=(?>[A-Za-z0-9_.-]*?(?:password|passwd|passphrase|
        r"(?:api|access|private|encryption)[_-]?key|credentials?)))[A-Za-z0-9_.-]++")
 # It does not start with "[", as a mark does.
 VALUE = r"""[^\s'"\[&`][^\s'"&`]{7,}"""
+
+# After the start of a private key whose end isn't there: only what looks like the key, as other text
+# that follows, such as a command, must stay in sight. Also in one line with "\n" in it, and with the
+# line numbers of an edit.
+KEY_DATA = "[A-Za-z0-9+/=]"
+KEY_LINE = (rf"(?:[0-9]+[ \t]+)?[-+>]?[ \t]*(?:(?:(?=[a-z]*[A-Z0-9+/=]){KEY_DATA}++[\"'`,;\\]{{0,3}}"
+            rf"|(?:Proc-Type|DEK-Info): [\w,-]+)[ \t]*(?=\n|\Z)|{KEY_DATA}{{40,}}+)")
+REST_OF_KEY = rf"(?:\\[rn]{KEY_DATA}*+|[ \t]*{KEY_DATA}{{16,}}+)*+(?:(?:\n[ \t]*){{1,3}}{KEY_LINE})*"
+
+# What Claude Code draws before each line of a command that takes more than one.
+GUTTER = re.compile(" {0,4}[│┃](?: |$)")
+RULE = re.compile("[-─╌ ]*")
+NEARLY = 4      # so many cells before the edge a full line may end
 
 
 def _run(letters: str, times: str) -> str:
@@ -52,7 +67,8 @@ JWT_PART = _run("[A-Za-z0-9_-]", "{10,}+")
 
 # In this order, each on the result of the one before.
 RULES = [
-    _hide(r"(-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|\Z))"),
+    _hide(rf"(-----BEGIN [A-Z ]{{0,40}}PRIVATE KEY-----"
+          rf"(?:(?:(?!-----BEGIN )[\s\S])*?-----END [A-Z ]{{0,40}}PRIVATE KEY-----|{REST_OF_KEY}))"),
     # Bot tokens, also in an address, where "bot" stands right before them: Telegram's, and longer
     # ones such as Zalo's.
     _hide(rf"(?:\bbot|\b)(\d(?:{WRAP}\d){{7,9}}{WRAP}:{_run('[A-Za-z0-9_-]', '{35}')})\b"),
@@ -93,38 +109,98 @@ class Mask:
 
     def __call__(self, text: str) -> str:
         """`text` without its secrets. Give it the whole text: half a token is not recognised."""
-        for exact in self._exact:
-            text = exact.sub(MARK, text)
-        for rule in RULES:
-            text = _apply(rule, text)
-        return text
+        return self._masked(text)[0]
+
+    def on_screen(self, text: str, width: int = 0) -> str:
+        """The same for lines of a screen, which stay as they are. A secret is also found when it goes on
+        in the next line: it is looked for in copies with the lines joined, and each part of it is
+        hidden where it stands. `width` is that of the screen, else that of the longest line."""
+        lines = text.split("\n")
+        hidden: set[int] = set()
+        for copy, places in _copies(lines, width or max(map(cells, lines))):
+            hidden |= set(places).difference(places[at] for at in self._masked(copy)[1] if at >= 0)
+        shown, start = [], 0
+        for line in lines:
+            marks = "".join("x" if start + at in hidden else " " for at in range(len(line)))
+            for run in reversed(list(re.finditer("x+", marks))):
+                part = line[run.start():run.end()]
+                if part.strip():
+                    line = line[:run.end() - len(part.lstrip())] + MARK + line[run.end():]
+            shown.append(line)
+            start += len(marks) + 1
+        return "\n".join(shown)
+
+    def _masked(self, text: str) -> tuple[str, list[int]]:
+        """Also where each character of the result stood in `text`, or -1 for a mark."""
+        places = list(range(len(text)))
+        for find in [*(_exactly(exact) for exact in self._exact), *(_by_rule(rule) for rule in RULES)]:
+            parts, kept, done = [], [], 0
+            for start, end, new in find(text):
+                parts += [text[done:start], new]
+                kept += [*places[done:start], *[-1] * len(new)]
+                done = end
+            if done:
+                text, places = "".join(parts) + text[done:], kept + places[done:]
+        return text, places
 
 
 def tidy(text: str) -> str:
     """Without what can't be shown or sent, and what could split a secret so that it isn't seen."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    text = "".join(char for char in text if char in "\n\t" or unicodedata.category(char) not in ("Cc", "Cs")
-                   and char not in "\u200b\u2060\ufeff\u00ad")
-    return text
+    return "".join(char for char in text if char in "\n\t" or unicodedata.category(char) not in ("Cc", "Cf", "Cs"))
 
 
-def _apply(rule: Rule, text: str) -> str:
-    parts, done = [], 0
-    for match in rule.pattern.finditer(text):
-        if rule.ends:
-            match = _without_next_line(rule, match)
-            if match is None:
-                continue
-            body = "".join(match[0][len(match[1]):].split())
-            new = f"{match[1]}…{body[-4:]}" if len(body) >= 8 else MARK
-        else:
-            group = match.lastindex
-            if not rule.accepts(match[group]):
-                continue
-            new = text[match.start():match.start(group)] + MARK + text[match.end(group):match.end()]
-        parts += [text[done:match.start()], new]
-        done = match.end()
-    return "".join(parts) + text[done:]
+Finder = Callable[[str], Iterator[tuple[int, int, str]]]        # from, to, what comes in its place
+
+
+def _exactly(secret: re.Pattern[str]) -> Finder:
+    return lambda text: ((match.start(), match.end(), MARK) for match in secret.finditer(text))
+
+
+def _by_rule(rule: Rule) -> Finder:
+    def find(text: str) -> Iterator[tuple[int, int, str]]:
+        for match in rule.pattern.finditer(text):
+            if rule.ends:
+                match = _without_next_line(rule, match)
+                if match is None:
+                    continue
+                body = "".join(match[0][len(match[1]):].split())
+                yield match.end(1), match.end(), f"…{body[-4:]}" if len(body) >= 8 else MARK
+            elif rule.accepts(match[match.lastindex]):
+                yield *match.span(match.lastindex), MARK
+    return find
+
+
+def _copies(lines: list[str], width: int) -> Iterator[tuple[str, list[int]]]:
+    """The lines without their gutter, and where each character stands in the lines, or -1. First with
+    all line breaks. Then with the lines joined that a terminal or Claude Code may have wrapped, at a
+    space or inside a word: which one it was isn't always clear, so there is a copy for each."""
+    for joined, inside_words in ((False, False), (True, True), (True, False)):
+        copy, places = [], []
+        start = 0
+        for row, line in enumerate(lines):
+            gutter = GUTTER.match(line)
+            skip = gutter.end() if gutter else 0
+            between = "\n" if row else ""
+            if joined and row and _may_go_on(lines[row - 1], line[skip:], width):
+                between = " "
+                full = cells(lines[row - 1]) >= width - NEARLY
+                if gutter is None:
+                    # An edit can have its sign on each line.
+                    skip = re.match(" *(?:(?<=  )[-+])?" if inside_words and full else " *", line).end()
+                if line[skip:skip + 1] == " " or (inside_words and full):
+                    between = ""
+            copy += [between, line[skip:]]
+            places += [*[-1] * len(between), *range(start + skip, start + len(line))]
+            start += len(line) + 1
+        yield "".join(copy), places
+
+
+def _may_go_on(line: str, following: str, width: int) -> bool:
+    """Whether the first word of the next line had no room in this one."""
+    if RULE.fullmatch(line) or RULE.fullmatch(following) or not following.strip():
+        return False
+    return cells(line) + 1 + cells(following.split()[0]) >= width - NEARLY
 
 
 def _without_next_line(rule: Rule, match: re.Match[str]) -> re.Match[str] | None:

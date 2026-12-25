@@ -118,7 +118,7 @@ Bot   1, paper · opera, finished. Last reply:
 | "Zalo doesn't accept the token" | Copy the newest token from Zalo's message to `.env` |
 | "This bot has a webhook" | Another service uses this bot. Create a new one for the bridge |
 | "Herdr is not here" | Start the bridge in a pane inside Herdr, not in another window |
-| "The bridge runs already, in another pane" | Use that one, or stop it first |
+| "The bridge runs already, in another pane" | Use that one, or stop it first. It may run from another folder with the same token |
 | The bot doesn't answer | Is the bridge running, and is the PC awake? Look at its pane, or at `state\bridge.log` |
 | "You can only refuse it here" | The message says why. Answer on the PC, or make the pane larger and write `show 1` |
 | "I don't see the input line", or the screen "can't be read" | On the PC, scroll that pane down and close any menu in it |
