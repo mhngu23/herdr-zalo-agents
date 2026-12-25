@@ -56,6 +56,7 @@ class Agent:
     state_change: int = 0       # Herdr's number for the last change of state; answers depend on it
     folder: str = ""
     session_id: str | None = None       # Claude Code's id of the session, when Herdr knows it
+    foreground_folder: str = ""         # of the program that runs in the pane, when Herdr knows it
 
 
 @dataclass(frozen=True)

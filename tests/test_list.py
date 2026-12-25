@@ -2,6 +2,7 @@
 
 import logging
 import os
+from dataclasses import replace
 
 import pytest
 
@@ -138,6 +139,18 @@ async def test_an_agent_in_a_hidden_folder_appears_nowhere_and_cannot_be_reached
         assert "Secret" not in answer and "no agent" in answer
 
     assert paired.herdr.prompts == paired.herdr.keys == []
+
+
+async def test_an_agent_whose_program_runs_in_a_hidden_folder(paired):
+    hide(paired, "hidden_folders = ['D:\\private']")
+    paired.agent("t1", "Secret")
+    paired.agent("t2", "Paper")
+    paired.herdr.agents = [replace(agent, foreground_folder=folder) for agent, folder in
+                           zip(paired.herdr.agents, ["D:\\private\\x", "D:\\work\\x"])]
+
+    [answer] = await paired.says("list")
+
+    assert answer == "1  Paper - idle\nCurrent: none"
 
 
 async def test_a_folder_that_only_starts_alike_is_not_hidden(paired):

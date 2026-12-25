@@ -7,8 +7,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from aiohttp import web
 
 from fakes import FakeClock, FakeHerdr, FakeZalo
+from pipe import HerdrPipe
+from zaloweb import Server
 from zalo_bridge.bridge import Bridge
 from zalo_bridge.claude import ClaudeReplies
 from zalo_bridge.ports import Agent, AgentsChanged, StateChanged, ZaloMessage
@@ -143,3 +146,25 @@ async def two(paired: World) -> World:
     paired.zalo.sent.clear()
     paired.herdr.calls.clear()
     return paired
+
+
+@pytest.fixture
+async def server():
+    server = Server()
+    app = web.Application()
+    app.router.add_post("/bot{token}/{method}", server.answer)
+    runner = web.AppRunner(app, shutdown_timeout=0.1, access_log=None)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    server.address = "http://127.0.0.1:%d" % runner.addresses[0][1]
+    yield server
+    await runner.cleanup()
+
+
+@pytest.fixture
+async def pipe():
+    pipe = HerdrPipe()
+    await pipe.start()
+    yield pipe
+    await pipe.stop()

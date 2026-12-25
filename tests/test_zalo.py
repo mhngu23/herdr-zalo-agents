@@ -1,7 +1,6 @@
 """The Zalo client against a web server on this PC that answers as Zalo's documentation says."""
 
 import asyncio
-import json
 import logging
 import traceback
 from datetime import UTC, datetime
@@ -11,71 +10,16 @@ import pytest
 from aiohttp import web
 
 from conftest import TOKEN
+from zaloweb import ok, refused, update
 from zalo_bridge.ports import ZaloError, ZaloMessage
 from zalo_bridge.seen import Seen
 from zalo_bridge.zalo import Webhook, Zalo
-
-
-def update(message_id="m1", event="message.text.received", chat_type="PRIVATE", is_bot=False, **fields) -> dict:
-    return {"event_name": event, "message": {
-        "message_id": message_id, "date": 1750316131602, "from": {"id": "u1", "display_name": "Ted", "is_bot": is_bot},
-        "chat": {"id": "c1", "chat_type": chat_type}, **({"text": "Xin chào"} | fields)}}
-
-
-class Server:
-    """Gives the prepared answers of each method in turn, the last one for ever."""
-
-    def __init__(self) -> None:
-        self.answers: dict[str, list] = {}
-        self.calls: list[tuple[str, dict]] = []
-        self.address = ""
-
-    async def answer(self, request: web.Request) -> web.StreamResponse:
-        assert request.match_info["token"] == TOKEN
-        method = request.match_info["method"]
-        if request.content_type == "multipart/form-data":
-            form = await request.post()
-            body = {name: (field.filename, field.file.read()) if isinstance(field, web.FileField) else field
-                    for name, field in form.items()}
-        else:
-            body = json.loads(await request.text() or "{}")
-        self.calls.append((method, body))
-        answers = self.answers[method]
-        answer = answers.pop(0) if len(answers) > 1 else answers[0]
-        if callable(answer):
-            return await answer(request)
-        return answer if isinstance(answer, web.StreamResponse) else web.json_response(answer)
-
-    def gives(self, method: str, *answers) -> None:
-        self.answers[method] = list(answers)
-
-
-@pytest.fixture
-async def server():
-    server = Server()
-    app = web.Application()
-    app.router.add_post("/bot{token}/{method}", server.answer)
-    runner = web.AppRunner(app, shutdown_timeout=0.1)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    server.address = "http://127.0.0.1:%d" % runner.addresses[0][1]
-    yield server
-    await runner.cleanup()
 
 
 @pytest.fixture
 async def zalo(server, tmp_path):
     async with aiohttp.ClientSession() as session:
         yield Zalo(session, TOKEN, Seen(tmp_path), api=server.address, poll_seconds=1, call_seconds=1)
-
-
-def ok(result) -> dict:
-    return {"ok": True, "result": result}
-
-
-def refused(code: int, description: str) -> dict:
-    return {"ok": False, "error_code": code, "description": description}
 
 
 # --- Messages coming in ---
@@ -277,6 +221,6 @@ async def test_nor_when_zalo_is_not_there(server, zalo, caplog):
 def _has_no_token(error: BaseException, caplog, zalo) -> None:
     secret = TOKEN.split(":")[1]
     shown = [str(error), repr(error), repr(vars(error)), "".join(traceback.format_exception(error)), repr(zalo),
-             "\n".join(record.getMessage() for record in caplog.records if not record.name.startswith("aiohttp.access"))]
+             "\n".join(record.getMessage() for record in caplog.records)]
     assert error.__context__ is None and error.__cause__ is None
     assert all(secret not in text for text in shown)

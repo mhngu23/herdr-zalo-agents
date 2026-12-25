@@ -543,7 +543,7 @@ class Bridge:
             log.error("Herdr did not list the agents: %s", error)
             raise CannotDo("Herdr can't be reached on the PC. Nothing was done. Your agents may still be "
                            "running.") from None
-        agents = {agent.terminal_id: agent for agent in listed if not self._settings.hides(agent.folder)}
+        agents = {agent.terminal_id: agent for agent in listed if not self._settings.hides_agent(agent)}
         try:
             numbers = self._numbers.of(agents)
         except (OSError, ValueError) as error:

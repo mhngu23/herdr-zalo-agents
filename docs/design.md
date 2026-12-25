@@ -102,8 +102,8 @@ Claude Code may complete it. The list is `FOR_THE_PC` in `zalo_bridge/commands.p
 - The message shows everything the dialog shows. A long one comes as two messages or a `.txt` file.
 - If the dialog is cut off, or the bridge cannot tell, "yes" is not offered. You can still say no, or answer at the PC.
 - "yes" needs a dialog that looks exactly like a recorded one of Claude Code 2.1.358: a shell command ("Bash command"
-  or "PowerShell command"), a file edit, a new file or a web fetch. Any other gets no "yes" until its screen is recorded and added to
-  `zalo_bridge/dialogs.py`. So does one with hidden lines, a line that touches the edge without going on in the next,
+  or "PowerShell command"), a file edit, a new file or a web fetch. Any other gets no "yes" until its screen is
+  recorded and added to `zalo_bridge/dialogs.py`. So does one with hidden lines, a line that touches the edge without going on in the next,
   characters that can't be shown, or a rule, title or option in an unexpected place.
 - The line under the title, such as "Run the tests", is written by the agent. It proves nothing about the command.
 - A question can be answered with `pick` when it is a single one with one choice. Several questions at once, tick boxes
@@ -159,13 +159,26 @@ Python 3.12 or newer, one process, `aiohttp` in a virtual environment inside thi
 | `outbox` | The only way to the owner: masks, splits and counts |
 | `bridge` | Decides what to do. No network calls, so tests can cover all of it with a fake Zalo and a fake Herdr |
 | `mask` | Hides secrets |
+| `seen` | Remembers handled Zalo messages, as Zalo may deliver one twice |
+| `app` | The program: reads the token and the settings, allows one bridge at a time, keeps the connections |
 
 Python rather than Go because the Zalo client exists in Python, the Herdr side turned out to be small, and Go is
 not installed here. Ideas taken from [herdr-telegram-agents](https://github.com/permgps/herdr-telegram-agents)
 (MIT) are credited, and its notice is kept with any adapted code, such as the masking patterns.
 
 You start it by hand in a Herdr pane and stop it with Ctrl+C or `shutdown`. It installs nothing on the system
-and does not start with Windows.
+and does not start with Windows. In the project's folder, with the Python of its virtual environment:
+
+| Command | What it does |
+|---|---|
+| `python -m zalo_bridge` | Runs the bridge. Shows a pairing code when nobody is paired |
+| `python -m zalo_bridge check` | Tries the token and Herdr. Sends, prompts and presses nothing |
+| `python -m zalo_bridge reset-pairing` | Forgets the paired account. Stop and start the bridge for a new code |
+
+The token comes only from `ZALO_BOT_TOKEN` in `.env`, hidden folders from `settings.toml`. The bridge writes only to
+`state`, its log `bridge.log` included. When Zalo or Herdr is away, it tries again, less and less often: up to a
+minute apart for Zalo and 10 seconds for Herdr. When a pane is scrolled up on the PC, its live screen can't be read, so
+nothing is sent to that agent.
 
 ## Left out
 

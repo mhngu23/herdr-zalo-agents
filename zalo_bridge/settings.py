@@ -11,6 +11,8 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from zalo_bridge.ports import Agent
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -24,6 +26,10 @@ class Settings:
             return True
         inner = _plain(folder)
         return any((inner + "\\").startswith(_plain(hidden).rstrip("\\") + "\\") for hidden in self.hidden_folders)
+
+    def hides_agent(self, agent: Agent) -> bool:
+        """By the folder of its pane, and by the one where its program runs now."""
+        return self.hides(agent.folder) or self.hides(agent.foreground_folder or agent.folder)
 
 
 def read_settings(path: Path) -> Settings:
