@@ -60,8 +60,8 @@ prompt, write `2: list`. With no current agent, plain text goes nowhere and the 
 On this PC, with Herdr 0.9.5 and Claude Code 2.1.358:
 
 - Plain Python can call Herdr's named pipe and subscribe to its events. No Go and no extra library needed.
-- Herdr gives the exact Claude session of a pane, so the right transcript can be read for the last reply. The
-  Telegram plugin takes the newest transcript in the folder, which can be wrong with two agents in one folder.
+- Herdr gives the exact Claude session of a pane, so the right transcript can be read for the last reply.
+  The Telegram plugin does the same, and falls back to the newest transcript in the folder without a session.
 - **A permission dialog can hide part of the command.** For a 60-line command the dialog showed only the end,
   and the transcript did not hold the command until the dialog was answered. A Claude Code `PermissionRequest`
   hook did receive all of it.
