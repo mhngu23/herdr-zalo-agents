@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 
+from fakes import INPUT_BOX
 from zalo_bridge.ports import HerdrError, ZaloError
 
 BANNED = ZaloError(423, "banned words")
@@ -99,6 +100,12 @@ async def test_another_kind_of_agent_shows_the_end_of_its_screen(two):
 
     assert answer.startswith("The end of the screen of 1, Paper:\n") and answer.endswith("line 198\nline 199")
     assert "line 100\n" not in answer
+
+
+async def test_the_input_box_is_not_part_of_the_screen_that_is_shown(two):
+    two.herdr.screens["pane-of-t1"] = "Running tests\n" + INPUT_BOX
+
+    assert await two.says("last 1") == ["The end of the screen of 1, Paper:\nRunning tests"]
 
 
 async def test_a_reply_after_a_huge_tool_result_is_found_and_one_before_is_not(two):

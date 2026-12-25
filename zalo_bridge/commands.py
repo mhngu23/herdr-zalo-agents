@@ -11,6 +11,10 @@ list - the agents and their numbers
 2 - choose agent 2; what you write next goes to it
 2: text - send a text to agent 2 only
 last, last 2 - the last reply again
+show, show 2 - what the agent asks, with a new code
+yes CODE - allow it this once
+no CODE - refuse it
+pick CODE 2 - choose option 2 of a question
 esc, esc 2 - interrupt the agent
 mute 2, unmute 2 - no "finished" messages for agent 2, or have them again
 mute, unmute - the same for everything you did not ask for
@@ -25,6 +29,9 @@ NUMBER = "([0-9]{1,6})"
 CHOICE = re.compile(NUMBER)
 WORD = re.compile(rf"([a-z]+)(?:\s+{NUMBER})?", re.IGNORECASE)
 ADDRESSED = re.compile(rf"{NUMBER}\s*:(.*)", re.DOTALL)
+# Only these are taken as an answer. Everything else that looks like one gets a hint.
+ALLOW_OR_REFUSE = re.compile(r"(yes|no)\s+([a-z0-9]{4})", re.IGNORECASE)
+PICK = re.compile(r"pick\s+([a-z0-9]{4})\s+([0-9]{1,2})", re.IGNORECASE)
 # The word alone, or with one short token that may be a code, also a mistyped one or stuck to the word.
 # Also with quotes around it. Longer texts are ordinary ones: "no, use the other file".
 CODE = r"[^\W_](?:\S{0,4}[^\W_])?"
@@ -48,7 +55,8 @@ class Command:
 
     - "choose": make agent `number` the current one
     - "prompt": send `text` to agent `number`, or to the current one when that is None
-    - "answer": looks like an answer to a request
+    - "yes", "no", "pick": the answer to the request with this `code`; "pick" has the option in `number`
+    - "answer": looks like an answer to a request, but isn't written as one
     - "shell": a prompt that Claude Code would run as a shell command
     - "for the pc": a slash command that changes Claude Code itself
     - "unclear": may or may not name an agent, such as "10:30 is fine"
@@ -57,6 +65,7 @@ class Command:
     kind: str
     number: int | None = None
     text: str = ""
+    code: str = ""
 
 
 def parse(message: str) -> Command:
@@ -74,6 +83,12 @@ def parse(message: str) -> Command:
         if re.match(r"\d", addressed[2]) or not addressed[2].strip():
             return Command("unclear")
         return _prompt(int(addressed[1]), addressed[2].strip())
+    answer = ALLOW_OR_REFUSE.fullmatch(text)
+    if answer:
+        return Command(answer[1].lower(), code=answer[2].upper())
+    pick = PICK.fullmatch(text)
+    if pick:
+        return Command("pick", int(pick[2]), code=pick[1].upper())
     if ANSWER.fullmatch(text):
         return Command("answer")
     return _prompt(None, text)

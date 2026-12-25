@@ -72,6 +72,17 @@ class World:
         self.agent(terminal, agent.name, state, agent.folder, agent.pane_id, agent.kind)
         await self.bridge.on_event(StateChanged(agent.pane_id, state))
 
+    def shows(self, terminal: str, screen: str) -> None:
+        self.herdr.screens[f"pane-of-{terminal}"] = screen
+
+    async def asks(self, terminal: str, screen: str, state: str = "blocked") -> list[str]:
+        """A dialog appears. Returns the texts that went out."""
+        self.shows(terminal, screen)
+        before = len(self.zalo.sent)
+        await self.turns(terminal, state)
+        await self.passes(1.5)
+        return [text for _, text in self.zalo.sent[before:]]
+
     async def passes(self, seconds: float) -> list[str]:
         """Time passes. Returns the texts that went out meanwhile."""
         before = len(self.zalo.sent)

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from fakes import recorded
 from zalo_bridge.ports import ZaloError
 
 DONE_2 = "2, Team, finished. Last reply:\nAll done."
@@ -33,6 +34,15 @@ async def test_at_2400_there_is_one_warning_and_only_prompted_agents_are_told(tw
     assert await two.finish("t1") == ["1, Paper, finished. Last reply:\nOne."]
     assert await two.says("2: go on") == ["Sent to 2, Team."]
     assert await two.finish("t2") == [DONE_2]
+
+
+async def test_requests_are_told_as_long_as_there_is_any_quota(two):
+    used(two, 2900, warned=True)
+    await two.connects()
+
+    [text] = await two.asks("t2", recorded("bash-short"))
+
+    assert "asks for permission" in text
 
 
 async def test_the_count_the_warning_and_the_prompted_agents_survive_a_restart(two):

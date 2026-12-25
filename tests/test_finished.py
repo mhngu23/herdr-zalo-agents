@@ -2,6 +2,7 @@
 
 import pytest
 
+from fakes import INPUT_BOX, recorded
 from zalo_bridge.ports import AgentsChanged, HerdrError, StateChanged, ZaloError
 
 DONE_2 = "2, Team, finished. Last reply:\nAll done."
@@ -93,8 +94,8 @@ async def test_an_agent_working_at_the_start_is_told(busy):
 
 
 async def test_an_agent_that_waited_and_then_finished_is_told(busy):
-    await busy.turns("t2", "blocked")
-    assert await busy.passes(20) == []
+    assert len(await busy.asks("t2", recorded("bash-short"))) == 1
+    busy.shows("t2", INPUT_BOX)
 
     assert await busy.finish("t2", "idle") == [DONE_2]
 

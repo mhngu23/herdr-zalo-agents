@@ -21,8 +21,9 @@ TOO_MANY, BANNED_WORDS = 429, 423
 
 class Sent(Enum):
     NOTHING = 0
-    PART = 1        # some of it, or a notice instead of it
-    ALL = 2
+    PART = 1        # some of it
+    NOTICE = 2      # Zalo refused its words, and took the notice instead
+    ALL = 3
 
 
 class Outbox:
@@ -52,7 +53,7 @@ class Outbox:
             error = await self._try(lambda chat: self._zalo.send_text(chat, part))
             if error is not None:
                 if error.code == BANNED_WORDS and await self._notice(notice):
-                    return Sent.PART
+                    return Sent.NOTICE
                 return Sent.PART if done else Sent.NOTHING
             done += 1
         return Sent.ALL
@@ -62,7 +63,7 @@ class Outbox:
         error = await self._try(lambda chat: self._zalo.send_file(chat, name, data, self.clean(caption)))
         if error is None:
             return Sent.ALL
-        return Sent.PART if error.code == BANNED_WORDS and await self._notice(notice) else Sent.NOTHING
+        return Sent.NOTICE if error.code == BANNED_WORDS and await self._notice(notice) else Sent.NOTHING
 
     async def _notice(self, notice: str) -> bool:
         return await self._try(lambda chat: self._zalo.send_text(chat, self.clean(notice))) is None

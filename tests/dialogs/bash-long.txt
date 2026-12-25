@@ -1,0 +1,56 @@
+ │ f.write('line 16 of the approval probe\n')
+ │ f.write('line 17 of the approval probe\n')
+ │ f.write('line 18 of the approval probe\n')
+ │ f.write('line 19 of the approval probe\n')
+ │ f.write('line 20 of the approval probe\n')
+ │ f.write('line 21 of the approval probe\n')
+ │ f.write('line 22 of the approval probe\n')
+ │ f.write('line 23 of the approval probe\n')
+ │ f.write('line 24 of the approval probe\n')
+ │ f.write('line 25 of the approval probe\n')
+ │ f.write('line 26 of the approval probe\n')
+ │ f.write('line 27 of the approval probe\n')
+ │ f.write('line 28 of the approval probe\n')
+ │ f.write('line 29 of the approval probe\n')
+ │ f.write('line 30 of the approval probe\n')
+ │ f.write('line 31 of the approval probe\n')
+ │ f.write('line 32 of the approval probe\n')
+ │ f.write('line 33 of the approval probe\n')
+ │ f.write('line 34 of the approval probe\n')
+ │ f.write('line 35 of the approval probe\n')
+ │ f.write('line 36 of the approval probe\n')
+ │ f.write('line 37 of the approval probe\n')
+ │ f.write('line 38 of the approval probe\n')
+ │ f.write('line 39 of the approval probe\n')
+ │ f.write('line 40 of the approval probe\n')
+ │ f.write('line 41 of the approval probe\n')
+ │ f.write('line 42 of the approval probe\n')
+ │ f.write('line 43 of the approval probe\n')
+ │ f.write('line 44 of the approval probe\n')
+ │ f.write('line 45 of the approval probe\n')
+ │ f.write('line 46 of the approval probe\n')
+ │ f.write('line 47 of the approval probe\n')
+ │ f.write('line 48 of the approval probe\n')
+ │ f.write('line 49 of the approval probe\n')
+ │ f.write('line 50 of the approval probe\n')
+ │ f.write('line 51 of the approval probe\n')
+ │ f.write('line 52 of the approval probe\n')
+ │ f.write('line 53 of the approval probe\n')
+ │ f.write('line 54 of the approval probe\n')
+ │ f.write('line 55 of the approval probe\n')
+ │ f.write('line 56 of the approval probe\n')
+ │ f.write('line 57 of the approval probe\n')
+ │ f.write('line 58 of the approval probe\n')
+ │ f.write('line 59 of the approval probe\n')
+ │ f.write('line 60 of the approval probe\n')
+ │ f.close()
+ │ "
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don’t ask again for: python *
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+ ↑ 22 more lines
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel

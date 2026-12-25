@@ -217,16 +217,6 @@ async def test_a_message_without_text(two, text):
     assert two.herdr.prompts == []
 
 
-@pytest.mark.parametrize("text", ["show", "Show 2"])
-async def test_a_command_that_is_still_to_come_is_not_a_prompt(two, text):
-    await two.says("1")
-
-    [answer] = await two.says(text)
-
-    assert "Not sent" in answer
-    assert two.herdr.prompts == []
-
-
 async def test_esc_interrupts_the_current_or_a_given_agent(two):
     [answer] = await two.says("esc 2")
     assert answer == "Interrupted 2, Team."

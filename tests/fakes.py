@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from zalo_bridge.ports import Agent, AgentGone, HerdrError, ZaloError
+
+
+WIDTH = 182
+RULE = "─" * WIDTH
+INPUT_BOX = f"{RULE}\n❯\n{RULE}\n  ⏸ manual mode on"
 
 
 class FakeClock:
@@ -42,6 +48,7 @@ class FakeZalo:
 
 class FakeHerdr:
     """Holds agents and screens, and records every call, prompt and key.
+    A pane without a screen shows Claude Code's input box.
 
     `refuse`, when set, is raised by every call; `refuse_in` holds errors for single methods."""
 
@@ -60,7 +67,7 @@ class FakeHerdr:
 
     async def read_screen(self, pane_id: str) -> str:
         self._called("read_screen", pane_id)
-        return self.screens.get(pane_id, "")
+        return self.screens.get(pane_id, INPUT_BOX)
 
     async def prompt(self, pane_id: str, text: str) -> None:
         self._called("prompt", pane_id)
@@ -83,3 +90,8 @@ class FakeHerdr:
             raise self.refuse_in[method]
         if pane_id is not None and all(agent.pane_id != pane_id for agent in self.agents):
             raise AgentGone(pane_id)
+
+
+def recorded(name: str) -> str:
+    """A screen of Claude Code 2.1.358."""
+    return (Path(__file__).parent / "dialogs" / f"{name}.txt").read_text(encoding="utf-8")

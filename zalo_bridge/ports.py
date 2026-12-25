@@ -53,7 +53,7 @@ class Agent:
     name: str
     kind: str                   # "claude", "codex", ...
     state: str                  # "working", "idle", "done", "blocked" or "unknown"
-    state_change: int = 0       # Herdr's number for the last change of state
+    state_change: int = 0       # Herdr's number for the last change of state; answers depend on it
     folder: str = ""
     session_id: str | None = None       # Claude Code's id of the session, when Herdr knows it
 
@@ -91,7 +91,8 @@ class HerdrPort(Protocol):
     async def list_agents(self) -> list[Agent]: ...
 
     async def read_screen(self, pane_id: str) -> str:
-        """What the screen shows, as plain text."""
+        """What the screen shows now, with every line as wide as the pane, as plain text. Not an older
+        part that somebody scrolled to on the PC."""
 
     async def prompt(self, pane_id: str, text: str) -> None: ...
 

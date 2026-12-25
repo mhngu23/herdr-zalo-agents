@@ -1,0 +1,56 @@
+
+● Update(values.py)
+  ⎿  Rejected update to values.py
+      1  alpha = 1
+      2 -beta = 2
+      2 +beta = 20
+      3  gamma = 3
+
+❯ Test of the permission dialog: with the Write tool create notes.txt holding three short lines, nothing else. Don't use Bash.
+
+● Write(notes.txt)
+  ⎿  Rejected write to notes.txt
+      1 First line
+      2 Second line
+      3 Third line
+
+❯ Test of the permission dialog: with the WebFetch tool fetch https://example.org/ and nothing else.
+
+● Fetch(https://example.org/)
+  ⎿  Interrupted · What should Claude do instead?
+
+● I've stopped here. The WebFetch request was interrupted before it ran, so I haven't fetched https://example.org/.
+
+  Today's tests were all interrupted before they ran:
+  - Bash: python -c "open('probe.txt','w').write('x')" was rejected.
+  - Edit: changing beta = 2 to beta = 20 in values.py was rejected. I had read the file first, and it contains alpha = 1, beta = 2, gamma = 3.
+  - Write: creating notes.txt was rejected.
+  - WebFetch: I don't have a direct WebFetch tool here, so I routed it through the web-fetch agent. That was interrupted.
+
+  Nothing was written to disk. If you want to run any of these again, tell me which one and I'll try it.
+
+✻ Sautéed for 4s · done 9:21 AM
+
+❯ Use the AskUserQuestion tool now to ask me one single-choice question: which colour, with the options Red, Green and Blue, each with a short description. Nothing else.
+
+● Declined to answer Claude's questions:
+  ⎿  · Which colour do you choose? (Red / Green / Blue)
+
+❯ Use the AskUserQuestion tool now to ask me one question with multiSelect true: which colours, with the options Red, Green and Blue. Nothing else.
+
+● Declined to answer Claude's questions:
+  ⎿  · Which colours do you choose? (Red / Green / Blue)
+
+❯ Use the AskUserQuestion tool now, once, with two single-choice questions: which colour (Red, Green) and which size (Small, Large). Nothing else.
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Colour   Size   Submit
+
+  Which colour do you choose?
+  ❯ 1. Red
+       A warm, bold colour associated with energy and urgency.
+    2. Green
+       A calm, natural colour associated with growth and balance.
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

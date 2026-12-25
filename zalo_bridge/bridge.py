@@ -5,11 +5,15 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from zalo_bridge import commands
+from zalo_bridge.codes import BadCode, Codes, Request
 from zalo_bridge.commands import Command
+from zalo_bridge.dialogs import Dialog, find_dialog, input_line
+from zalo_bridge.mask import tidy
 from zalo_bridge.mutes import Mutes
 from zalo_bridge.numbers import Numbers
 from zalo_bridge.outbox import LONGEST, Outbox, Sent, ending
@@ -19,6 +23,7 @@ from zalo_bridge.ports import (Agent, AgentBlocked, AgentGone, Clock, HerdrError
 from zalo_bridge.quota import TIGHT, Quota
 from zalo_bridge.settings import Settings
 from zalo_bridge.turns import Turns
+from zalo_bridge.waits import AGAIN, Waits
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +32,8 @@ LONGEST_REPLY = 2 * LONGEST         # with the line above it: two messages
 LONGEST_NAME = 40
 SCREEN_LINES = 30
 LOOK_AGAIN = timedelta(seconds=15)  # after Herdr could not be reached
+CLAUDE = "claude"
+UNSEEN = "?"                        # told that it waits, but not for what
 REFUSED = "Zalo refused the text because of a word in it. Read it on the PC."
 
 
@@ -52,6 +59,8 @@ class Bridge:
         self._quota = Quota(state_folder, clock)
         self._outbox = Outbox(zalo, self.pairing, self._quota, clock, secrets)
         self._turns = Turns()
+        self._waits = Waits()
+        self._codes = Codes(clock)
         self._look_again: datetime | None = None    # set when Herdr could not be asked
         self._one_at_a_time = asyncio.Lock()
         self._current: int | None = None            # not saved: after a restart the owner chooses again
@@ -78,10 +87,14 @@ class Bridge:
                 if now < self._look_again:
                     return
                 await self._look()
-            if self._turns.due(now) and not self._outbox.paused:
-                sent = self._quota.sent
+            if self._outbox.paused:
+                return
+            sent = self._quota.sent
+            if self._waits.due(now):
+                await self._tell_requests()
+            if self._turns.due(now):
                 await self._tell_finished()
-                await self._warn_when_tight(sent)
+            await self._warn_when_tight(sent)
 
     async def _message(self, message: ZaloMessage) -> None:
         if not self.running or not message.private:
@@ -90,6 +103,7 @@ class Bridge:
         if owner is None:
             if self._is_recent(message) and self.pairing.try_code(message):
                 self._current = None
+                self._codes.cancel_all("belongs to an earlier pairing")
                 await self._say('Paired. Only this chat can use the bridge. Write "help" for the commands.')
             return
         if (message.user_id, message.chat_id) != (owner.user_id, owner.chat_id):
@@ -140,6 +154,10 @@ class Bridge:
                 await self._prompt(command)
             case "esc":
                 await self._esc(command)
+            case "show":
+                await self._show(command)
+            case "yes" | "no" | "pick":
+                await self._answer(command)
             case "answer":
                 raise CannotDo("Not sent: that looks like an answer to a request, and needs that request's code. "
                                'To say it to agent 2, write "2: yes".')
@@ -171,7 +189,8 @@ class Bridge:
     async def _choose(self, number: int) -> None:
         agent = await self._agent(number)
         self._current = number
-        start = f"Now on {self._label(number, agent)} ({_state(agent)})."
+        state = "WAITING FOR YOU" if await self._is_waiting(agent) else agent.state
+        start = f"Now on {self._label(number, agent)} ({state})."
         what, text = await self._reply_of(agent)
         if not text:
             await self._say(start)
@@ -185,7 +204,7 @@ class Bridge:
         what, text = await self._reply_of(agent)
         if not text:
             waiting = f', is waiting for you. Write "show {number}" to see what it asks.'
-            raise CannotDo(f"There is no reply to show. {label}{waiting}" if agent.state == "blocked" else
+            raise CannotDo(f"There is no reply to show. {label}{waiting}" if await self._is_waiting(agent) else
                            f"There is no reply to show from {label}.")
         start = f"{what} of {label}:"
         notice = f"{what} of {label}: {REFUSED}"
@@ -222,6 +241,7 @@ class Bridge:
             return
         self._look_again = None
         self._turns.look(agents, event, now)
+        self._waits.look(agents, now)
 
     async def _tell_finished(self) -> None:
         await self._look()
@@ -233,6 +253,17 @@ class Bridge:
                 await self._tell_finish_of(number, agents[number])
 
     async def _tell_finish_of(self, number: int, agent: Agent) -> None:
+        try:
+            dialog = await self._dialog_of(agent)
+        except HerdrError as error:
+            log.error("Herdr did not read a screen: %s", error)
+            if not self._turns.try_later(number, self._clock.now()):
+                self._turns.close(number)
+            return
+        if dialog is not None:
+            self._turns.close(number)
+            await self._tell_request_of(number, agent, dialog)
+            return
         if self.pairing.owner() is None or self._mutes.silences_finish_of(number) \
                 or not self._quota.allows_finish_of(number):
             self._turns.close(number)
@@ -262,14 +293,17 @@ class Bridge:
         text = self._outbox.clean(self._replies.last_reply(agent) or "").strip()
         if text:
             return "Last reply", text
-        if agent.state == "blocked":
-            return "", ""
         try:
-            screen = self._outbox.clean(await self._herdr.read_screen(agent.pane_id))
+            screen = await self._herdr.read_screen(agent.pane_id)
         except HerdrError as error:
             log.error("Herdr did not read a screen: %s", error)
             return "", ""
-        lines = [line.rstrip() for line in screen.strip().split("\n")]
+        if agent.state == "blocked" or _dialog_in(screen, agent) is not None:
+            return "", ""
+        box = input_line(screen)
+        if box is not None:
+            screen = "\n".join(screen.split("\n")[:box])
+        lines = [line.rstrip() for line in self._outbox.clean(screen).strip().split("\n")]
         return "The end of the screen", ending("\n".join(lines[-SCREEN_LINES:]), LONGEST - 200)
 
     def _with_reply(self, start: str, text: str, number: int) -> str:
@@ -284,8 +318,7 @@ class Bridge:
         agent = await self._agent(number)
         label = self._label(number, agent)
         waiting = f'Not sent: {label}, is waiting for you. Write "show {number}" to see what it asks.'
-        if agent.state == "blocked":
-            raise CannotDo(waiting)
+        await self._check_that_it_takes_input(agent, label, waiting)
         try:
             await self._herdr.prompt(agent.pane_id, command.text)
         except AgentBlocked:
@@ -302,16 +335,190 @@ class Bridge:
         number = self._number_for(command)
         agent = await self._agent(number)
         label = self._label(number, agent)
-        if agent.state == "blocked":
-            raise CannotDo(f'Not interrupted: {label}, is waiting for you, and esc would answer it. Write '
-                           f'"show {number}" to see what it asks.')
-        if agent.state != "working":
-            raise CannotDo(f"Not interrupted: {label}, is not working ({_state(agent)}).")
+        if agent.state not in ("working", "blocked"):
+            raise CannotDo(f"Not interrupted: {label}, is not working ({agent.state}).")
+        await self._check_that_it_takes_input(
+            agent, label, f'Not interrupted: {label}, is waiting for you, and esc would answer it. Write '
+                          f'"show {number}" to see what it asks.')
         try:
             await self._herdr.press_esc(agent.pane_id)
         except HerdrError as error:
             raise _failed(label, error) from None
         await self._say(f"Interrupted {label}.")
+
+    async def _check_that_it_takes_input(self, agent: Agent, label: str, waiting: str) -> None:
+        """With a dialog on the screen, a text and the enter after it would answer that."""
+        if agent.state == "blocked":
+            raise CannotDo(waiting)
+        try:
+            screen = await self._herdr.read_screen(agent.pane_id)
+        except AgentGone as error:
+            raise _failed(label, error) from None
+        except HerdrError as error:
+            log.error("Herdr did not read a screen: %s", error)
+            raise CannotDo(f"Not sent: the screen of {label}, can't be read, so it may be waiting for you.") from None
+        if _dialog_in(screen, agent) is not None:
+            raise CannotDo(waiting)
+        if agent.kind == CLAUDE and input_line(screen) is None:
+            raise CannotDo(f"Not sent: I don't see the input line on the screen of {label}. Look at it on the PC.")
+
+    async def _dialog_of(self, agent: Agent) -> Dialog | None:
+        return _dialog_in(await self._herdr.read_screen(agent.pane_id), agent)
+
+    async def _is_waiting(self, agent: Agent) -> bool:
+        try:
+            return agent.state == "blocked" or await self._dialog_of(agent) is not None
+        except HerdrError as error:
+            log.error("Herdr did not read a screen: %s", error)
+            return False
+
+    async def _tell_requests(self) -> None:
+        await self._look()
+        if self._look_again is not None:
+            return
+        agents = await self._agents()
+        for number in self._waits.due(self._clock.now()):
+            if number in agents:
+                await self._look_for_a_request(number, agents[number])
+
+    async def _look_for_a_request(self, number: int, agent: Agent) -> None:
+        now = self._clock.now()
+        try:
+            dialog = await self._dialog_of(agent)
+        except HerdrError as error:
+            log.error("Herdr did not read a screen: %s", error)
+            self._waits.look_again(number, now + LOOK_AGAIN)
+            if agent.state == "blocked" and not self._waits.knows(number, UNSEEN):
+                await self._tell_that_it_waits(number, agent, "its screen can't be read")
+            return
+        if dialog is not None:
+            await self._tell_request_of(number, agent, dialog)
+        elif agent.state == "blocked":
+            self._waits.look_again(number, now + AGAIN)
+            if self._waits.nothing_there(number):
+                await self._tell_that_it_waits(number, agent, "I don't see on its screen what for")
+        else:
+            self._waits.look_again(number, None)
+
+    async def _tell_that_it_waits(self, number: int, agent: Agent, why: str) -> None:
+        if self._may_tell_requests() and await self._say(
+                f"{self._label(number, agent)}, is waiting for you, but {why}. Look at it on the "
+                "PC.") is not Sent.NOTHING:
+            self._waits.told(number, UNSEEN)
+
+    async def _tell_request_of(self, number: int, agent: Agent, dialog: Dialog) -> None:
+        self._waits.look_again(number, self._clock.now() + AGAIN)
+        if self._may_tell_requests() and not self._waits.knows(number, dialog.subject) \
+                and not await self._send_request(number, agent, dialog):
+            self._waits.not_sent(number, self._clock.now())
+
+    def _may_tell_requests(self) -> bool:
+        """Muting one agent is only for its finish messages."""
+        return self.pairing.owner() is not None and not self._mutes.all
+
+    async def _show(self, command: Command) -> None:
+        number = self._number_for(command)
+        agent = await self._agent(number)
+        label = self._label(number, agent)
+        try:
+            dialog = await self._dialog_of(agent)
+        except AgentGone as error:
+            raise _failed(label, error) from None
+        except HerdrError as error:
+            log.error("Herdr did not read a screen: %s", error)
+            raise CannotDo(f"The screen of {label}, can't be read now.") from None
+        if dialog is not None:
+            await self._send_request(number, agent, dialog)
+        elif agent.state == "blocked":
+            raise CannotDo(f"{label}, is waiting for you, but I don't see on its screen what for. Look at it on "
+                           "the PC.")
+        else:
+            raise CannotDo(f"{label}, asks nothing now ({agent.state}).")
+
+    async def _send_request(self, number: int, agent: Agent, dialog: Dialog) -> bool:
+        """With a new code. The code works only after Zalo took all of the request."""
+        code = self._codes.new(number)
+        yes, options, doubt = dialog.yes, tuple(dialog.options), dialog.doubt
+        if agent.state != "blocked" and not doubt:
+            yes, options, doubt = None, (), "Herdr doesn't say that it waits"
+        request = Request(number, agent.terminal_id, agent.state, agent.state_change, dialog, yes, options, doubt)
+        asks = {"permission": "asks for permission", "question": "has a question"}
+        start = f"{self._label(number, agent)}, {asks.get(dialog.kind, 'is waiting for you')}"
+        shown = self._outbox.clean(dialog.shown)
+        masked = shown != tidy(dialog.shown)
+        message = f"{start}:\n{shown}\n\n{_answers(request, code, masked)}"
+        if not masked and self._outbox.clean(message) != message:       # only seen with the words around it
+            message = f"{start}:\n{shown}\n\n{_answers(request, code, masked=True)}"
+        notice = f"{start}. {REFUSED}\n\n{_refusal(code, dialog)}"
+        sent = Sent.ALL
+        if len(message) > LONGEST_REPLY:
+            sent = await self._outbox.send_file(f"request-{number}.txt", shown, start, notice)
+            message = f"{start}. All that its screen shows is in the file.\n\n{_answers(request, code, masked)}"
+        if sent is Sent.ALL:
+            sent = await self._say(message, notice)
+        if sent is Sent.NOTICE:
+            request = replace(request, yes=None, options=(), doubt="Zalo refused its text, so you have not seen it")
+        elif sent is not Sent.ALL:
+            return False
+        self._codes.open(code, request)
+        self._waits.told(number, dialog.subject)
+        return True
+
+    async def _answer(self, command: Command) -> None:
+        """The only place where a dialog gets a key."""
+        code = command.code
+        try:
+            request = self._codes.find(code)
+        except BadCode as reason:
+            raise CannotDo(f'Not sent, no key was pressed: {reason} "show 2" gives the request of agent 2 with a new '
+                           'code; "2: yes" sends it a text.') from None
+        number = request.number
+        digit = self._digit_for(command, request)
+        agent = await self._agent(number)
+        label = self._label(number, agent)
+        try:
+            dialog = await self._dialog_of(agent)
+        except HerdrError as error:
+            log.error("Herdr did not read a screen: %s", error)
+            raise CannotDo(f"No key was pressed: the screen of {label}, can't be read now. The code still "
+                           "works.") from None
+        if (agent.terminal_id, agent.state, agent.state_change) != (
+                request.terminal_id, request.state, request.state_change) or dialog != request.dialog:
+            self._codes.close(code, "was for a request that is no longer there")
+            raise CannotDo(f"No key was pressed: the request of {label}, has changed or was answered on the PC. Write "
+                           f'"show {number}" to see what it asks now.')
+        self._codes.close(code, "was used already")     # first, so that it can't be used twice
+        try:
+            if digit is None:
+                await self._herdr.press_esc(agent.pane_id)
+            else:
+                await self._herdr.press_digit(agent.pane_id, digit)
+        except AgentGone:
+            raise CannotDo(f"No key was pressed: {label}, is gone.") from None
+        except HerdrError as error:
+            log.error("Herdr did not take a key: %s", error)
+            raise CannotDo(f"Herdr reported a problem with {label}. Your answer may or may not have arrived. Write "
+                           f'"show {number}" to see.') from None
+        finally:
+            self._waits.answered(number, self._clock.now())
+        done = {"yes": "Allowed this once", "no": "Refused", "pick": f"Picked option {digit}"}[command.kind]
+        await self._say(f"{done}: {label}.")
+
+    def _digit_for(self, command: Command, request: Request) -> int | None:
+        """The key for this answer; None stands for esc. Raises CannotDo when it wasn't offered."""
+        if command.kind == "no":
+            return None
+        if command.kind == "yes" and request.yes is not None:
+            return request.yes
+        if command.kind == "pick" and command.number in request.options:
+            return command.number
+        if request.doubt:
+            why = f"{request.doubt}. Answer on the PC, or refuse it"
+        elif request.options:
+            why = f'choose an option with "pick {command.code} N", N from 1 to {len(request.options)}, or refuse it'
+        else:
+            why = f'this one is answered with "yes {command.code}", or refuse it'
+        raise CannotDo(f'No key was pressed: {why} with "no {command.code}".')
 
     def _number_for(self, command: Command) -> int:
         number = self._current if command.number is None else command.number
@@ -368,6 +575,27 @@ def _failed(label: str, error: HerdrError) -> CannotDo:
         return CannotDo(f"Not sent: {label}, is gone.")
     log.error("Herdr did not take a prompt or a key: %s", error)
     return CannotDo(f"Herdr reported a problem with {label}. It may not have arrived. Check before you send it again.")
+
+
+def _dialog_in(screen: str, agent: Agent) -> Dialog | None:
+    return find_dialog(screen, claude=agent.kind == CLAUDE, blocked=agent.state == "blocked")
+
+
+def _answers(request: Request, code: str, masked: bool) -> str:
+    """What the owner can do. Only what is offered here is accepted."""
+    lines = ["Something in it was masked: you don't see all of it."] if masked else []
+    if request.yes is not None:
+        lines.append(f"yes {code} - allow it this once")
+    elif request.options:
+        lines.append(f"pick {code} 1 - choose option 1; you can pick 1 to {len(request.options)}")
+    else:
+        lines.append(f"You can only refuse it here: {request.doubt}. Anything else on the PC.")
+    return "\n".join([*lines, _refusal(code, request.dialog)])
+
+
+def _refusal(code: str, dialog: Dialog) -> str:
+    what = "cancel the question" if dialog.kind == "question" else "refuse it"
+    return f"no {code} - {what}\nThe code works once, for 15 minutes."
 
 
 def _state(agent: Agent) -> str:

@@ -83,7 +83,9 @@ while the bridge is off arrive later, and whether your Zalo ID stays the same.
 one-time code shown on the PC, valid for 10 minutes and 5 tries. Everyone else gets no answer.
 
 **What can be sent to an agent.** Text goes through Herdr's `agent.prompt` only, never to a shell. Herdr itself
-refuses a prompt while an agent waits at a dialog. The only keys the bridge can press are `esc` and the digit of
+refuses a prompt while an agent waits at a dialog, but it doesn't notice every dialog. So the bridge reads the screen
+before each prompt and each `esc`. It sends nothing when a dialog is there, when the screen can't be read, or when
+Claude Code's input line isn't on it. The only keys the bridge can press are `esc` and the digit of
 an option it has just checked. There is no command for raw keys.
 `esc` is only pressed while a turn runs: at a dialog it would be an answer. A text that starts with "!" is refused,
 because Claude Code runs it as a shell command.
@@ -99,6 +101,14 @@ Claude Code may complete it. The list is `FOR_THE_PC` in `zalo_bridge/commands.p
 **Permission requests.**
 - The message shows everything the dialog shows. A long one comes as two messages or a `.txt` file.
 - If the dialog is cut off, or the bridge cannot tell, "yes" is not offered. You can still say no, or answer at the PC.
+- "yes" needs a dialog that looks exactly like a recorded one of Claude Code 2.1.358: a shell command ("Bash
+  command"), a file edit, a new file or a web fetch. Any other gets no "yes" until its screen is recorded and added to
+  `zalo_bridge/dialogs.py`. So does one with hidden lines, a line that touches the edge without going on in the next,
+  characters that can't be shown, or a rule, title or option in an unexpected place.
+- The line under the title, such as "Run the tests", is written by the agent. It proves nothing about the command.
+- A question can be answered with `pick` when it is a single one with one choice. Several questions at once, tick boxes
+  and an answer in your own words are for the PC.
+- When Zalo refuses the text for a word in it, you can still say no, but not yes.
 - "yes" only ever picks the plain, one-time "Yes". "Don't ask again" and "auto mode" are never offered.
 - Each request gets its own random code, valid for 15 minutes and usable once.
 - Just before pressing a key, the bridge checks that the same request is still on the screen. If anything
@@ -120,7 +130,9 @@ Vietnam and stays in the chat. For confidential work, mute the bridge or don't r
 
 That is about 100 a day.
 
-- Permission requests and questions are sent for every agent.
+- Permission requests and questions are sent for every agent, also a muted one. Only `mute` alone stops them. While an
+  agent waits, its screen is read every 5 seconds, as the next request can follow without a new state. One that Zalo
+  did not take is tried again after 1, 2, 5, 15 and then every 60 minutes.
 - "Finished" is sent for every agent too, as the Telegram plugin does. `mute 2` silences one.
 - Nothing is sent for working, idle, started or closed. `list` shows those.
 - A reply takes at most two messages. Of a longer one you get the ending; `last` sends all of it as a `.txt` file.
@@ -141,6 +153,9 @@ Python 3.12 or newer, one process, `aiohttp` in a virtual environment inside thi
 | `herdr` | Calls Herdr's pipe and follows its events |
 | `claude` | Reads the last reply |
 | `turns` | Notices when an agent has finished |
+| `waits` | Notices when an agent may be asking something |
+| `dialogs` | Reads a dialog from the screen, and decides if "yes" or `pick` can be offered |
+| `codes` | The codes for answers |
 | `outbox` | The only way to the owner: masks, splits and counts |
 | `bridge` | Decides what to do. No network calls, so tests can cover all of it with a fake Zalo and a fake Herdr |
 | `mask` | Hides secrets |
