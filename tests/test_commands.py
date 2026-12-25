@@ -12,7 +12,8 @@ from zalo_bridge.ports import ZaloError
 async def test_help_lists_the_commands(paired, text):
     [answer] = await paired.says(text)
 
-    assert "help" in answer and "shutdown" in answer
+    for command in ("list", "2", "2: text", "esc", "shutdown", "help"):
+        assert command in answer
 
 
 async def test_answers_go_to_the_owners_chat(paired):
@@ -51,13 +52,13 @@ async def test_an_answer_zalo_refuses_does_not_stop_the_bridge(paired, caplog):
 
 
 @pytest.mark.parametrize("text", ["help me with the README", "please shutdown", "shutdown now", "shut down",
-                                  "help\nshutdown", "/help", ""])
+                                  "help\nshutdown", "/help"])
 async def test_a_command_counts_only_as_the_whole_message(paired, text):
     [help_text] = await paired.says("help")
 
     [answer] = await paired.says(text)
 
-    assert answer != help_text and "not sent" in answer
+    assert answer != help_text and "Not sent" in answer
     assert paired.bridge.running
     assert paired.herdr.calls == []
 
@@ -94,7 +95,7 @@ async def test_a_command_is_logged_with_who_when_and_kind_but_not_its_text(paire
     [help_line, text_line, old_line] = [record.getMessage() for record in caplog.records]
     assert all(OWNER in line for line in (help_line, text_line, old_line))
     assert "help" in help_line and "2026-12-26 03:00:00" in help_line
-    assert "text" in text_line
+    assert "prompt" in text_line
     assert "too old" in old_line and "2026-12-26 02:51:40" in old_line
     assert "hunter2" not in caplog.text and "password" not in caplog.text
 

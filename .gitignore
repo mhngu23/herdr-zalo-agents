@@ -3,6 +3,7 @@
 __pycache__/
 *.log
 state/
+settings.toml
 HANDOFF.md
 .scratch/
 .pytest_cache/

@@ -84,6 +84,9 @@ one-time code shown on the PC, valid for 10 minutes and 5 tries. Everyone else g
 **What can be sent to an agent.** Text goes through Herdr's `agent.prompt` only, never to a shell. Herdr itself
 refuses a prompt while an agent waits at a dialog. The only keys the bridge can press are `esc` and the digit of
 an option it has just checked. There is no command for raw keys.
+`esc` is only pressed while a turn runs: at a dialog it would be an answer. A text that starts with "!" is refused,
+because Claude Code runs it as a shell command. Any text that starts with "yes", "no" or "pick" counts as an
+answer to a request and is never passed on; `2: yes, go on` sends it as a prompt.
 
 **Permission requests.**
 - The message shows everything the dialog shows. A long one comes as two messages or a `.txt` file.

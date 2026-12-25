@@ -43,12 +43,13 @@ class FakeZalo:
 class FakeHerdr:
     """Holds agents and screens, and records every call, prompt and key.
 
-    `refuse`, when set, is raised by every call."""
+    `refuse`, when set, is raised by every call; `refuse_in` holds errors for single methods."""
 
     def __init__(self) -> None:
         self.agents: list[Agent] = []
         self.screens: dict[str, str] = {}                       # by pane
         self.refuse: HerdrError | None = None
+        self.refuse_in: dict[str, HerdrError] = {}
         self.calls: list[str] = []
         self.prompts: list[tuple[str, str]] = []                # pane, text
         self.keys: list[tuple[str, str]] = []                   # pane, "esc" or a digit
@@ -78,6 +79,8 @@ class FakeHerdr:
         self.calls.append(method)
         if self.refuse:
             raise self.refuse
+        if method in self.refuse_in:
+            raise self.refuse_in[method]
         if pane_id is not None and all(agent.pane_id != pane_id for agent in self.agents):
             raise AgentGone(pane_id)
 

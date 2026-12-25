@@ -72,7 +72,8 @@ HerdrEvent = StateChanged | AgentsChanged
 
 
 class HerdrError(Exception):
-    """Herdr can't be reached, or it refused a call."""
+    """Herdr can't be reached, or it refused a call. Must never hold the text of a prompt, since
+    it is logged."""
 
 
 class AgentGone(HerdrError):
