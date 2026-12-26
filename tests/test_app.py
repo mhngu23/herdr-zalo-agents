@@ -68,6 +68,13 @@ async def running(folder, server, pipe, pane):
         await asyncio.gather(task, return_exceptions=True)
 
 
+async def first_look(pipe) -> None:
+    """Until the bridge has asked Herdr for its agents. One that is done before that is left alone."""
+    async with asyncio.timeout(10):
+        while not any(method == "tab.list" for method, _ in pipe.calls):
+            await asyncio.sleep(0.02)
+
+
 async def pair(server, pane) -> None:
     server.writes((await pane.shows(r"\b[A-HJKMNP-Z2-9]{8}\b"))[0])
     await server.sent("Paired")
@@ -78,6 +85,7 @@ async def pair(server, pane) -> None:
 async def test_from_pairing_to_shutdown(folder, server, pipe, pane):
     server.works()
     async with running(folder, server, pipe, pane) as program:
+        await first_look(pipe)
         await pair(server, pane)
         server.writes("list")
         assert await server.sent("Current: none") == "1  review · work - idle\nCurrent: none"
