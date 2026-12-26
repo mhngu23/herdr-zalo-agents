@@ -3,7 +3,7 @@
 import pytest
 
 from fakes import INPUT_BOX, recorded
-from zalo_bridge.ports import AgentsChanged, HerdrError, StateChanged, ZaloError
+from zalo_bridge.ports import HerdrError, StateChanged, ZaloError
 
 DONE_2 = "2, Team, finished. Last reply:\nAll done."
 

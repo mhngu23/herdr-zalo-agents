@@ -1,134 +1,141 @@
-# Herdr agents from Zalo
+<p align="center">
+  <img alt="Herdr Zalo Agents: answer your coding agents from your phone. An illustrated Zalo chat shows an agent asking to run the tests, the owner allowing it with a one-time code, and the agent reporting that it has finished." src="docs/banner.png">
+</p>
 
-See and steer the coding agents that run in [Herdr](https://herdr.dev) on your Windows PC, from one private Zalo
-chat. The chat tells you when an agent finishes or needs an answer, passes on what you write, and lets you allow or
-refuse a permission request.
+<p align="center">
+  <a href="https://github.com/mhngu23/herdr-zalo-agents/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mhngu23/herdr-zalo-agents/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-blue">
+  <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078d4">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-green"></a>
+</p>
+
+## Your coding agents, one Zalo chat away
+
+A coding agent works for ten minutes, then stops to ask whether it may run a command. If you are
+not at the PC, it waits until you are.
+
+This bridge connects the agents that run in [Herdr](https://herdr.dev) on your Windows PC to one
+private Zalo chat. It tells you when an agent has finished or needs an answer, passes on what you
+write, and lets you allow or refuse a request.
+
+| | At the PC only | With the bridge |
+|---|---|---|
+| An agent asks for permission | It waits until you are back | You see the command and answer from the phone |
+| An agent finishes | You find out later | You get its last reply |
+| The next task | Typed at the keyboard | A message such as `2: run the tests` |
+| Several agents at once | One pane at a time | One list, each with a number |
 
 It is made for one person and one PC. You start it by hand, and it listens to nobody but you.
 
-> **What was tested:** on 2026-12-26 the program ran against the real Herdr 0.9.5 with one throwaway Claude Code
-> 2.1.358 agent, while a small local server played the part of Zalo. It has **not** been used with real Zalo yet. The
-> [guide](docs/guide.md#4-first-checks) has a short list to go through first.
+> **Status:** early. It works with real Herdr and Claude Code, but has **not been used with real
+> Zalo yet**, only with a stand-in. [What has been tested](docs/tested.md) has the details.
 
-First time? Follow the **[guide](docs/guide.md)**: it goes from creating the Zalo bot to your first message.
+## See it
 
-## Install
+```
+You   list
+Bot   1  paper · opera - idle
+      2  website - working
+      Current: none
 
-You need Windows, Herdr, and Python 3.12 or newer. In PowerShell, in this folder:
+You   1: check the links in the README
+Bot   Sent to 1, paper · opera.
+
+Bot   1, paper · opera, asks for permission:
+      (all that the dialog on the PC shows)
+
+      yes K7QF - allow it this once
+      no K7QF - refuse it
+      The code works once, for 15 minutes.
+
+You   yes K7QF
+Bot   Allowed this once: 1, paper · opera.
+
+Bot   1, paper · opera, finished. Last reply:
+      All links work.
+```
+
+<sub>An example, not a recording. The banner at the top is an illustration.</sub>
+
+## What it can do
+
+| Ability | What you get | State |
+|---|---|---|
+| **Overview** | Every agent with its number, name and state | ✅ Available |
+| **Prompts** | Write to the chosen agent, or to another with its number in front | ✅ Available |
+| **Finished messages** | The last reply when an agent is done; a long one as a `.txt` file | ✅ Available |
+| **Permission requests** | The whole request, answered once with a code that expires | ✅ Available · Claude Code only |
+| **Questions** | Choose one of the options an agent offers | ✅ Available · Claude Code only |
+| **Quiet** | Mute one agent, or everything | ✅ Available |
+| **Answers in your own words** | | 🔜 Planned |
+| **Start a new agent** in one of your projects | | 🔜 Planned |
+| **Photos and files** from the phone, a screen view, quiet hours | | 🔜 Planned |
+
+[All commands](docs/commands.md)
+
+## Setup
+
+You need Windows, [Herdr](https://herdr.dev), and Python 3.12 or newer. In PowerShell:
 
 ```powershell
+git clone https://github.com/mhngu23/herdr-zalo-agents
+cd herdr-zalo-agents
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install aiohttp python-dotenv
-copy .env.example .env
+.venv\Scripts\python.exe -m pip install -e .
+copy .env.example .env                     # then put the token of your bot in it
 ```
 
-Skip the first two lines if there is a `.venv` folder already, and the last one if there is a `.env`, as it would be
-overwritten. Everything stays in this folder: nothing is installed on
-the system, and no setting of Claude Code or Herdr is changed. To remove it, delete the folder.
-
-Then put the token of your bot in `.env`. The [guide](docs/guide.md#1-create-the-bot) shows how to get one.
-
-## Start and stop
-
-Open a pane in Herdr, go to this folder, and run:
+Skip the last line if there is a `.env` already, as it would be overwritten. Then, in a pane
+**inside Herdr**:
 
 ```powershell
-.venv\Scripts\python.exe -m zalo_bridge
+.venv\Scripts\python.exe -m zalo_bridge check    # tries the token and Herdr, sends nothing
+.venv\Scripts\python.exe -m zalo_bridge          # starts it and shows a pairing code
 ```
 
-It runs as long as that pane is open. Stop it with Ctrl+C, or write `shutdown` in Zalo. After that it can only be started
-again on the PC. It never starts by itself.
+The **[guide](docs/guide.md)** goes from creating the Zalo bot to your first message.
 
-| Command | What it does |
-|---|---|
-| `.venv\Scripts\python.exe -m zalo_bridge` | Runs the bridge. Shows a pairing code when no account is paired |
-| `.venv\Scripts\python.exe -m zalo_bridge check` | Tries the token and Herdr. Sends nothing to anyone |
-| `.venv\Scripts\python.exe -m zalo_bridge reset-pairing` | Forgets the paired Zalo account |
+Everything stays in this folder, except an empty lock file in your temp folder. No setting of
+Claude Code or Herdr is changed. To remove the bridge, delete the folder.
 
-Add `--folder D:\somewhere` to use the `.env`, `settings.toml` and `state` of another folder.
+## Built to be careful
 
-## What you can write in Zalo
+- **Only you.** One paired Zalo account in its private chat. Nobody else gets an answer.
+- **Never allowed by default.** Each "yes" needs a new code that works once, for that request, for
+  15 minutes. No answer never means yes.
+- **No "yes" to what you can't see.** If a request is cut off, partly masked or not recognised, you
+  can only refuse it from the phone.
+- **No shell from chat.** Your text goes to an agent as a prompt. Commands that change Claude Code
+  itself are refused.
+- **Secrets are masked** before anything is sent, but the bridge can miss some.
 
-| You write | What happens |
-|---|---|
-| `list` | Shows the agents with number, name and state |
-| `2` | Chooses agent 2 and shows its last reply |
-| any other text | Goes to the chosen agent |
-| `2: run the tests` | Goes to agent 2; the chosen agent stays the same |
-| `last`, `last 2` | The last reply again. A long one comes as a `.txt` file |
-| `show`, `show 2` | What a waiting agent asks, with a new code |
-| `yes CODE`, `no CODE` | Allows that request once, or refuses it |
-| `pick CODE 2` | Chooses option 2 of that question |
-| `esc`, `esc 2` | Interrupts the agent |
-| `mute 2`, `unmute 2` | No "finished" messages from agent 2, or have them again. Its requests still come |
-| `mute`, `unmute` | The same for every message you did not ask for, requests included |
-| `shutdown` | Stops the bridge |
-| `help` | This list |
-
-A command counts only when it is the whole message. An agent keeps its number, also after a restart.
-
-## Allowing things from the phone
-
-A request comes with a code, such as `K7QF`. It works once, for that request, for 15 minutes. Without a code nothing is
-ever allowed, and no answer never means yes.
-
-- **"yes" works for** shell commands (Bash and PowerShell), file edits, new files and web fetches of Claude Code.
-- **You can only refuse** everything else: MCP tools, notebooks, plan approval, folder trust, and any request that
-  doesn't fit on the screen of the PC. A wider or higher pane helps with that last one. The same goes for a request in
-  which something was masked, as you don't see all of it.
-- **"yes" is for this one time.** "Don't ask again" and "auto mode" are never offered.
-- **`pick` works for** a single question with one choice. Several questions at once, tick boxes and answers in your own
-  words are for the PC.
-- **For agents other than Claude Code** you get the state and can send prompts, but not say yes.
-
-Some things are never passed on: commands that change Claude Code itself, such as `/permissions` or `/config`, `exit` and
-`quit` alone, and texts that start with `!`, which would run in a shell.
-
-## Hide a project
-
-Agents in hidden folders never appear in Zalo and can't be reached from there. Make a file `settings.toml` in this
-folder:
-
-```toml
-# Everything inside these folders is hidden too. Use single quotes.
-hidden_folders = ['D:\private', 'D:\clients\secret']
-```
-
-Stop and start the bridge after a change. If the file has a mistake, the bridge says so and does not start.
-
-## Safety and privacy
-
-- **Everything an agent says here passes through Zalo's servers and stays in the chat.** For confidential work, hide the
-  folder, or don't run the bridge.
-- Passwords, keys and tokens are masked, but the bridge can miss some.
-- Only the one paired Zalo account is heard, and only in its private chat. Others get no answer. Pairing takes a code
-  that is shown on the PC.
-- **Whoever holds your unlocked phone, or is logged in to your Zalo, can use the bridge.** Phone lost? Stop the bridge on
-  the PC, or write `shutdown` from another device that is logged in to your Zalo.
-- A prompt is as powerful as one you type on the PC. If an agent runs without asking for permission, a message from
-  Zalo can make it do anything it could do for you there.
-- The bridge can press only `esc` and the number of an option it has just checked. When a request has changed, it
-  presses nothing and says so. A gap of some milliseconds remains if you answer on the PC at that very moment.
-- A message older than 2 minutes when it arrives is not acted on.
-- The token is only in `.env`. The folder `state` holds the pairing, the numbers and a log. The log says who wrote when,
-  and what kind of command it was, not the text. Git ignores both.
-
-## 3000 messages a month
-
-That is the limit of Zalo's free plan for one bot, about 100 a day. The bridge counts what it sends. From 2400 on it says
-so once, and tells you that an agent has finished only if you sent that agent something from Zalo this month. Requests
-still come. `mute 2` keeps a busy agent quiet.
+What your agents say passes through Zalo's servers and stays in the chat. For confidential work,
+[hide the folder](docs/commands.md#hide-a-project) or don't run the bridge. Read
+[safety and privacy](docs/safety.md) before you rely on it.
 
 ## More
 
-- [Guide](docs/guide.md): create the bot, pair, first use, problems
-- [Design](docs/design.md): how it works, and why
-- Tests: `.venv\Scripts\python.exe -m pytest`, after
-  `.venv\Scripts\python.exe -m pip install pytest pytest-asyncio`. They reach neither Herdr nor Zalo.
+| | |
+|---|---|
+| [Guide](docs/guide.md) | Create the bot, pair your phone, first checks, and what to do when something fails |
+| [Commands](docs/commands.md) | Everything you can write, what can be allowed, hidden folders, and Zalo's monthly limit |
+| [Safety and privacy](docs/safety.md) | What is protected, and what isn't |
+| [What has been tested](docs/tested.md) | What was run live, and what has automated tests only |
+| [Design](docs/design.md) | How it works, and why |
+| [Contributing](CONTRIBUTING.md) and [security](SECURITY.md) | Setup, tests, and how to report a problem privately |
+| [Changelog](CHANGELOG.md) | What changed in each version |
 
-## Credit
+## Licence
+
+[MIT](LICENSE). Parts adapted from another project keep their own notice in
+[licenses/](licenses/herdr-telegram-agents.txt).
+
+## Acknowledgements
 
 The idea and parts of this come from
-[herdr-telegram-agents](https://github.com/permgps/herdr-telegram-agents) by Alexander (permgps), a Telegram plugin for
-Herdr: how to notice that an agent has finished, how to read its last reply, and the patterns that mask secrets. It is
-under the MIT license; its notice is in [licenses/herdr-telegram-agents.txt](licenses/herdr-telegram-agents.txt).
+[herdr-telegram-agents](https://github.com/permgps/herdr-telegram-agents) by Alexander (permgps), a
+Telegram plugin for Herdr: how to notice that an agent has finished, how to read its last reply, and
+the patterns that mask secrets. It is MIT-licensed. The Zalo client is adapted from
+[research-partner-agent](https://github.com/mhngu23/research-partner-agent).
+
+This is an independent project, not made or endorsed by Herdr, Zalo or Anthropic.

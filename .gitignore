@@ -7,4 +7,7 @@ settings.toml
 HANDOFF.md
 .scratch/
 .pytest_cache/
-.claude/worktrees/
+.claude/
+*.egg-info/
+build/
+dist/

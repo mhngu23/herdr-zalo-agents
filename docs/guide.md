@@ -1,7 +1,7 @@
 # Guide: from nothing to your first message
 
-Takes one phone with Zalo, and the PC where Herdr runs. The [README](../README.md) has the full list of commands and the
-safety notes.
+Takes one phone with Zalo, and the PC where Herdr runs. All commands are in [commands](commands.md), the
+limits in [safety and privacy](safety.md).
 
 > Steps marked **(needs a real bot)** come from Zalo's documentation or from tests with a stand-in for Zalo. Nobody has
 > tried them with real Zalo yet.
@@ -19,7 +19,7 @@ Make a bot only for this. If another program uses the same token, the two take e
 
 ## 2. Set up the PC
 
-1. Do the [install steps](../README.md#install) in the README, if you haven't yet.
+1. Do the [install steps](../README.md#setup) in the README, if you haven't yet.
 2. Open the file `.env` in the project's folder with a text editor. Put the token right after the `=` and save:
 
    ```
@@ -28,7 +28,7 @@ Make a bot only for this. If another program uses the same token, the two take e
 
    Paste it nowhere else. Whoever has it controls the bot. If it leaks, reset it in Zalo Bot Creator and put the new
    one in `.env`.
-3. Is there a project that must never reach Zalo? [Hide its folder](../README.md#hide-a-project) now, before the first
+3. Is there a project that must never reach Zalo? [Hide its folder](commands.md#hide-a-project) now, before the first
    start.
 4. Open a pane **in Herdr**, go to the project's folder, and run the check:
 

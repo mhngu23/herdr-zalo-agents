@@ -1,7 +1,7 @@
 """Calls Zalo's bot API and polls it for messages. Polling connects out from this PC, so nothing on it
 can be reached from outside.
 
-Adapted from the owner's client in paper-review-teams-agent. The token is part of every address, so
+Adapted from the client in github.com/mhngu23/research-partner-agent. The token is part of every address, so
 neither an address nor an exception that may hold one gets out of here."""
 
 from __future__ import annotations

@@ -7,16 +7,16 @@ Agreed with the owner on 2026-12-26, and brought up to date with what was built.
 ```
 You   list
 Bot   1  Paper review · opera - idle
-      2  teamsagent - working
-      3  website · edunity - WAITING FOR YOU
+      2  api-server - working
+      3  website · shop - WAITING FOR YOU
       Current: 1
 
 You   2
-Bot   Now on 2, teamsagent (working). Last reply:
+Bot   Now on 2, api-server (working). Last reply:
       All tests pass. I'm updating the guide...
 
 You   also check the README links
-Bot   Sent to 2, teamsagent.
+Bot   Sent to 2, api-server.
 
 You   1: summarise the open review comments
 Bot   Sent to 1, Paper review · opera.
@@ -24,7 +24,7 @@ Bot   Sent to 1, Paper review · opera.
 Bot   1, Paper review · opera, finished. Last reply:
       There are four open comments...
 
-Bot   3, website · edunity, asks for permission:
+Bot   3, website · shop, asks for permission:
       (all that the dialog on the PC shows, with the command)
 
       yes K7QF - allow it this once
@@ -32,7 +32,7 @@ Bot   3, website · edunity, asks for permission:
       The code works once, for 15 minutes.
 
 You   yes K7QF
-Bot   Allowed this once: 3, website · edunity.
+Bot   Allowed this once: 3, website · shop.
 ```
 
 An agent is called by its name in Herdr, else by the label of its tab unless that is only a number, else by the last
@@ -166,7 +166,7 @@ Python 3.12 or newer, one process, `aiohttp` in a virtual environment inside thi
 
 | Part | Job |
 |---|---|
-| `zalo` | Calls Zalo and polls for messages. Adapted from the client in `paper-review-teams-agent` |
+| `zalo` | Calls Zalo and polls for messages. Adapted from the client in [research-partner-agent](https://github.com/mhngu23/research-partner-agent) |
 | `herdr` | Calls Herdr's pipe and follows its events |
 | `claude` | Reads the last reply |
 | `ports` | What the bridge needs from Zalo, Herdr, the reply reader and the clock |
@@ -219,7 +219,7 @@ messages. The lock for the token is an empty file in the user's temp folder, nam
 1. Pair, list, pick, last reply, prompt, "finished", permission requests and questions. Done.
 2. A [guide](guide.md) for creating the Zalo bot (written), and a first live test with it (still to do).
 3. Answering a question in your own words.
-4. `new`, only for folders directly inside `D:\Hoang-alien\Projects`, never with permissions bypassed.
+4. `new`, only for folders directly inside the owner's projects folder, never with permissions bypassed.
 5. Photos and files from the phone, 20 MB at most, deleted after 7 days. A screen view and quiet hours.
 
 ## What the owner decided

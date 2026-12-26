@@ -1,0 +1,13 @@
+# Monthly pull requests for GitHub Actions, and for a Python package only when its new version falls
+# outside the range in pyproject.toml.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    versioning-strategy: increase-if-necessary
+    schedule:
+      interval: monthly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
