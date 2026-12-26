@@ -53,6 +53,9 @@ ever allowed, and no answer never means yes.
   words are for the PC.
 - **For agents other than Claude Code** you get the state and can send prompts, but not say yes.
 
+Nothing is sent while the input line of a Claude Code agent holds a text that you left there, as the two would be joined.
+The bridge says so. Send or delete that text on the PC.
+
 Some things are never passed on: commands that change Claude Code itself, such as `/permissions` or `/config`, `exit` and
 `quit` alone, and texts that start with `!`, which would run in a shell.
 

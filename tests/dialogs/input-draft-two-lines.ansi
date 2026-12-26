@@ -1,0 +1,56 @@
+
+ [0m[38;2;215;119;87m▐[0m[38;2;215;119;87m[48;2;0;0;0m▛███▛█   [0m[1mClaude Code [0m[38;2;168;168;168mv2.1.358[0m
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀  [0m[38;2;168;168;168mHaiku 5.5 with medium effort · Claude Max[0m
+[0m[38;2;168;168;168m [0m[38;2;215;119;87m▝▝   ▝▝   [0m[38;2;168;168;168m~\projects\exampleexampleexampleexampleexampleexampleexampleexa[0m
+
+[0m[38;2;168;168;168m  [0m[38;2;255;153;51m✉ [0m[1mYou've got mail [0m[38;2;168;168;168m· a letter from the Claude Code team · [0m[4m/letter [0m[38;2;168;168;168mto open[0m
+
+[0m[38;2;168;168;168m[48;2;50;50;50m❯ [0m[38;2;255;255;255m[48;2;50;50;50mName three small improvements for values.py, without changing it[0m[48;2;50;50;50m                                                                                                                    [0m
+
+  [0m[38;2;168;168;168mSearched for [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mpattern, read [0m[1m[38;2;168;168;168m1 [0m[38;2;168;168;168mfile[0m
+
+[0m[38;2;255;255;255m● [0mI read [0m[38;2;153;204;255mvalues.py [0mand left it unchanged. It has only three assignments ([0m[38;2;153;204;255malpha = 1[0m, [0m[38;2;153;204;255mbeta = 2[0m, [0m[38;2;153;204;255mgamma = 3[0m), so the improvements are small:
+
+  1. [0m[1mUse descriptive names. [0m[38;2;153;204;255malpha[0m, [0m[38;2;153;204;255mbeta[0m, and [0m[38;2;153;204;255mgamma [0msay nothing about what the values mean. Names that describe their purpose would make the file self-documenting.
+  2. [0m[1mWrite the names as constants. [0mValues that never change are conventionally uppercase under PEP 8, so [0m[38;2;153;204;255mALPHA = 1 [0msignals that they are constants.
+  3. [0m[1mAdd a module docstring. [0mA one-line docstring at the top stating what the values are for would help anyone who imports the module.
+
+[0m[38;2;168;168;168m✻ Cooked for 4s · done 12:42 PM[0m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[0m[38;2;136;136;136m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+❯ first draft line
+  second draft line
+[0m[38;2;136;136;136m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m
+  [0m[38;2;168;168;168mHaiku 5.5  Context [0m[38;5;4m█[0m[2m[38;2;168;168;168m░░░░░░░░░░░░░░░░░░░ [0m[38;5;4m5% [0m[2m[38;2;168;168;168m(53k/1M)[0m
+[0m[38;2;136;136;136m  [0m[38;2;168;168;168m⏸ manual mode on[0m

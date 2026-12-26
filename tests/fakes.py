@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -48,7 +49,7 @@ class FakeZalo:
 
 class FakeHerdr:
     """Holds agents and screens, and records every call, prompt and key.
-    A pane without a screen shows Claude Code's input box.
+    A pane without a screen shows Claude Code's input box. A screen can hold colours.
 
     `refuse`, when set, is raised by every call; `refuse_in` holds errors for single methods."""
 
@@ -65,9 +66,10 @@ class FakeHerdr:
         self._called("list_agents")
         return list(self.agents)
 
-    async def read_screen(self, pane_id: str) -> str:
+    async def read_screen(self, pane_id: str, *, colours: bool = False) -> str:
         self._called("read_screen", pane_id)
-        return self.screens.get(pane_id, INPUT_BOX)
+        screen = self.screens.get(pane_id, INPUT_BOX)
+        return screen if colours else re.sub("\x1b\\[[0-9;]*m", "", screen)
 
     async def prompt(self, pane_id: str, text: str) -> None:
         self._called("prompt", pane_id)
@@ -93,5 +95,6 @@ class FakeHerdr:
 
 
 def recorded(name: str) -> str:
-    """A screen of Claude Code 2.1.358."""
-    return (Path(__file__).parent / "dialogs" / f"{name}.txt").read_text(encoding="utf-8")
+    """A screen of Claude Code 2.1.358. With a name that ends in ".ansi", one with its colours."""
+    file = name if name.endswith(".ansi") else f"{name}.txt"
+    return (Path(__file__).parent / "dialogs" / file).read_text(encoding="utf-8")

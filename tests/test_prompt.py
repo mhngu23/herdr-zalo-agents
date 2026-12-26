@@ -2,6 +2,7 @@
 
 import pytest
 
+from fakes import RULE, recorded
 from zalo_bridge.ports import AgentBlocked, AgentGone, HerdrError, ZaloError
 
 
@@ -324,3 +325,89 @@ async def test_an_old_message_is_told_again_when_zalo_refused_the_answer(two):
 
     assert await two.says("2: hi", age=500) == []
     assert await two.says("2: hi", age=500)
+
+
+# --- A text in the input line that was not sent ---
+
+DIM, PLAIN = "\x1b[2m", "\x1b[0m"
+
+
+def box(*lines: str) -> str:
+    rule = f"\x1b[38;2;136;136;136m{RULE}{PLAIN}"
+    return "\n".join([rule, *lines, rule, "  ⏸ manual mode on"])
+
+
+@pytest.mark.parametrize("name", ["input-empty.ansi", "input-new-session.ansi", "input-after-reply.ansi"])
+async def test_a_grey_hint_in_the_input_line_is_not_a_draft(two, name):
+    two.shows("t2", recorded(name))
+
+    assert await two.says("2: hi") == ["Sent to 2, Team."]
+
+
+@pytest.mark.parametrize("screen", [
+    recorded("input-draft.ansi"), recorded("input-draft-two-lines.ansi"),
+    box("❯\u00a0draft"),
+    box(f"❯\u00a0/com{DIM}pact{PLAIN}"),                   # the start is typed, the rest is a hint
+    box(f"❯\u00a0{DIM}hint{PLAIN}", "  draft"),
+    box("❯\u00a0", "  draft"),
+    box("❯\u00a0", ""),                                      # line breaks only
+    box("❯\u00a0\u200b"), box("❯\u00a0\u3000"),
+    box("❯\u00a0\x1b[38;2;168;168;168mdraft\x1b[0m"),       # grey, and the 2 there doesn't mean dim
+    box("❯\u00a0\x1b[48;5;2mdraft\x1b[0m"),
+    box(f"❯\u00a0{DIM}\x1b[22mdraft"), box(f"❯\u00a0{DIM}\x1b[mdraft"), box(f"❯\u00a0{DIM}\x1b[0;1mdraft"),
+    box(f"❯\u00a0{DIM}hint\x1b]8;;x\x07 more{PLAIN}"),       # a code that isn't known
+])
+async def test_a_prompt_is_not_joined_with_a_draft(two, screen):
+    two.shows("t2", screen)
+
+    [answer] = await two.says("2: hi")
+
+    assert answer.startswith("Not sent: ") and "2, Team" in answer and "PC" in answer and "draft" not in answer
+    assert two.herdr.prompts == two.herdr.keys == []
+
+
+async def test_a_draft_does_not_keep_an_agent_from_being_interrupted(two):
+    two.shows("t2", recorded("input-draft.ansi"))
+
+    assert await two.says("esc 2") == ["Interrupted 2, Team."]
+
+
+async def test_a_dialog_is_seen_through_its_colours(two):
+    two.shows("t2", recorded("bash-short").replace("Do you want", "\x1b[1mDo you\x1b[0m want")
+              .replace("─" * 20, "\x1b[2m" + "─" * 20))
+
+    [answer] = await two.says("2: hi")
+
+    assert "is waiting for you" in answer
+    assert two.herdr.prompts == []
+
+
+# --- Invisible characters ---
+
+@pytest.mark.parametrize("char", ["\u200b", "\u2060", "\ufeff", "\u00a0", "\u3000", "\u3164", "\u115f", "\uffa0",
+                                  "\u2800", "\u034f", "\ufe0f", "\U000e0100", "\u17b4"])
+async def test_an_invisible_character_hides_no_command(two, char):
+    await two.says("1")
+
+    for text in (f"{char}!dir", f"1: {char}!dir", f"1:{char} {char}!dir"):
+        [answer] = await two.says(text)
+        assert "Not sent" in answer and '"!"' in answer
+    for text in (f"1: {char}/permissions", f"/permissions{char}", f"exit{char}", f"1: exit{char}"):
+        [answer] = await two.says(text)
+        assert "Not sent" in answer and "PC" in answer
+    [answer] = await two.says(f"1:{char}")
+    assert "Not sent" in answer
+    assert await two.says(f"2{char}") == ["Now on 2, Team (working)."]
+    assert two.herdr.prompts == two.herdr.keys == []
+
+    await two.says(f"{char}shutdown{char}")
+    assert not two.bridge.running
+
+
+@pytest.mark.parametrize("text", ["\ufe57dir", "1: \ufe15dir"])
+async def test_other_exclamation_marks_are_not_sent_either(two, text):
+    await two.says("1")
+
+    [answer] = await two.says(text)
+
+    assert '"!"' in answer and two.herdr.prompts == []

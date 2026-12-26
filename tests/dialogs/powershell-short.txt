@@ -1,7 +1,7 @@
 
  ▐▛███▛█   Claude Code v2.1.358
 ▝▜██████▀  Haiku 5.5 with medium effort · Claude Max
- ▝▝   ▝▝   ~\AppData\Local\Temp\claude\s\440520589350\scratchpad\throwaway
+ ▝▝   ▝▝   ~\projects\exampleexampleexampleexampleexampleexampleexampleexa
 
   ✉ You've got mail · a letter from the Claude Code team · /letter to open
 
@@ -50,7 +50,7 @@
 
  Do you want to proceed?
  ❯ 1. Yes
-   2. Yes, and always allow access to C:\Users\owner\AppData\Local\Temp\claude\s\440520589350\scratchpad\throwaway from this project
+   2. Yes, and always allow access to C:\projects\exampleexampleexampleexampleexampleexampleexampleexampleexamplee from this project
    3. No
 
  tab to amend · ctrl+x r to report unwanted prompt · esc to cancel

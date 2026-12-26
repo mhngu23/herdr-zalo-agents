@@ -71,6 +71,15 @@ async def test_the_screen(pipe, herdr):
                                             "strip_ansi": True})
 
 
+async def test_the_screen_with_its_colours(pipe, herdr):
+    pipe.screen = "\x1b[2mone\x1b[0m"
+
+    assert await herdr.read_screen("w3:p2", colours=True) == "\x1b[2mone\x1b[0m"
+
+    assert pipe.calls[0] == ("agent.read", {"target": "w3:p2", "source": "visible", "format": "ansi",
+                                            "strip_ansi": False})
+
+
 async def test_a_screen_scrolled_up_on_the_pc_is_not_taken_for_the_live_one(pipe, herdr):
     pipe.scrolled = 3
 

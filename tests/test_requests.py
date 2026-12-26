@@ -92,6 +92,39 @@ async def test_the_next_request_in_place_of_an_answered_one_is_told(two):
     assert two.herdr.keys == []
 
 
+QUESTIONS = ["question-single", "question-multi", "question-two"]
+
+
+@pytest.mark.parametrize("name", QUESTIONS)
+@pytest.mark.parametrize("old, new", [("Green", "Purple"), ("A calm, natural", "A loud")])
+async def test_the_same_question_with_other_options_is_told(two, name, old, new):
+    await two.asks("t2", recorded(name))
+    two.shows("t2", replaced(recorded(name), old, new))
+
+    texts = await two.passes(6)
+
+    assert new in "\n".join(texts)
+    assert await two.passes(30) == []
+
+
+async def test_an_option_that_is_gone_makes_another_question(two):
+    await two.asks("t2", recorded("question-single"))
+    screen = replaced(recorded("question-single"), "    3. Blue\n", "")
+    two.shows("t2", replaced(screen, "    4. Type", "    3. Type"))
+
+    assert len(await two.passes(6)) == 1
+
+
+@pytest.mark.parametrize("name", QUESTIONS)
+async def test_answering_a_question_on_the_pc_does_not_make_it_a_new_one(two, name):
+    await two.asks("t2", recorded(name))
+    moved = replaced(recorded(name).replace("  ❯ 1. ", "    1. "), "    2. ", "  ❯ 2. ")
+    own_words = replaced(moved, "Type something else", "my own words")
+    for screen in (moved, moved.replace("2. [ ]", "2. [✔]"), own_words):
+        two.shows("t2", screen)
+        assert await two.passes(6) == []
+
+
 async def test_moving_the_cursor_on_the_pc_is_not_a_new_request(two):
     await two.asks("t2", SHORT)
     two.shows("t2", SHORT.replace(" ❯ 1. Yes", "   1. Yes").replace("   4. No", " ❯ 4. No"))
@@ -122,6 +155,33 @@ async def test_a_waiting_agent_whose_screen_cannot_be_read(two):
 
     [text] = await two.passes(16)
     assert "asks for permission" in text
+
+
+async def test_a_screen_that_cannot_be_read_for_a_moment_leaves_the_code_alone(two):
+    code = code_in(await two.asks("t2", SHORT))
+    two.herdr.refuse_in["read_screen"] = HerdrError("pipe")
+    assert await two.passes(40) == []
+    del two.herdr.refuse_in["read_screen"]
+    assert await two.passes(40) == []
+
+    await two.says(f"yes {code}")
+
+    assert two.herdr.keys == [("pane-of-t2", "1")]
+
+
+@pytest.mark.parametrize("readable", [True, False])
+async def test_that_it_waits_is_not_tried_every_5_seconds_when_zalo_refuses(two, readable):
+    if not readable:
+        two.herdr.refuse_in["read_screen"] = HerdrError("pipe")
+    two.zalo.refuse += [ZaloError(500, "later")] * 100
+    await two.asks("t2", INPUT_BOX)
+    await two.passes(60 * 10)
+
+    assert 100 - len(two.zalo.refuse) in (3, 4)
+
+    two.zalo.refuse.clear()
+    [text] = await two.passes(60 * 15)
+    assert "2, Team, is waiting for you, but" in text
 
 
 # --- Answering ---
@@ -431,6 +491,9 @@ DOUBTFUL = {
     "two cursors": replaced(SHORT, "  4. No", "❯ 4. No"),
     "text that shows backwards": with_command(" echo \u202egnp.exe"),
     "invisible characters": with_command(" echo a\u200bb"),
+    **{f"U+{ord(char):04X}": with_command(f" echo a{char}b") for char in
+       "\u3164\u115f\u1160\uffa0\u2800\u034f\ufe00\ufe0f\U000e0100\u180b\u180f\u17b4\u00ad\U000e0041"
+       "\U0001d159\U00016fe4\ufffc\u00a0\u1680\u2000\u2003\u2009\u200a\u202f\u205f\u3000\t\u2028\x85"},
 }
 
 
@@ -614,6 +677,10 @@ SWALLOWED = {
     "mysql": [" mysql -u root -p$(calc.exe)"],
     "sshpass": [" sshpass -p $(calc.exe) ssh host"],
     "a token with a path in it": [" echo Bearer /../../work/tools/run.exe"],
+    "a password after a flag": [" tool --password calc.exe"],
+    "a password for docker": [" docker login -p calc.exe"],
+    "a password for curl": [" curl -u me:calc.exe https://example.org"],
+    "another authorization": [" curl -H 'Authorization: token calc.exe'"],
     "a hook address": [" curl https://hooks.slack.com/services/some/other/tool/that/runs"],
 }
 
@@ -707,6 +774,11 @@ SPREAD = {
     "an address": ("curl postgres://app:{}@db.local/app", HIDDEN),
     "mysql": ("mysql -u root -p{} app", HIDDEN),
     "sshpass": ("sshpass -p {} ssh host", HIDDEN),
+    "a flag": ("tool --token {} | run", HIDDEN),
+    "a quoted value of a flag": ('tool --password "{}" | run', "correct horse battery staple and more words of it"),
+    "docker": ("docker login -u me -p {} ghcr.io", HIDDEN),
+    "curl": ("curl -u me:{} https://example.org", HIDDEN),
+    "another authorization": ("curl -H 'Authorization: token {}' https://example.org", HIDDEN),
     "a known token": ("echo sk-{} | run", HIDDEN),
     "a bot token": ("echo 1234567890123:{} | run", HIDDEN),
     "the bot's own token": ("echo {} | run", TOKEN),
@@ -874,15 +946,16 @@ async def test_no_yes_while_herdr_does_not_say_that_it_waits(two):
     assert two.herdr.keys == []
 
 
-async def test_a_finish_is_told_later_when_the_screen_cannot_be_read(two):
+async def test_a_question_behind_a_finish_is_told_when_the_screen_can_be_read_again(two):
     two.reply("t2", "All done")
-    two.herdr.refuse_in["read_screen"] = HerdrError("pipe")
-    assert await two.finish("t2") == []
+    two.shows("t2", recorded("question-multi"))
+    two.herdr.refuse_in["read_screen"] = HerdrError("scrolled up")
+    assert len(await two.finish("t2")) == 1
     del two.herdr.refuse_in["read_screen"]
 
-    [text] = await two.passes(61)
+    [text] = await two.passes(16)
 
-    assert "2, Team, finished" in text
+    assert "has a question" in text
 
 
 async def test_an_agent_first_seen_with_a_dialog_is_told(two):
@@ -935,7 +1008,8 @@ async def test_nothing_is_typed_when_the_screen_cannot_be_read(two):
 
 @pytest.mark.parametrize("name", ["idle", "list-in-reply", "working"])
 async def test_a_screen_without_a_dialog_takes_a_prompt(two, name):
-    two.shows("t2", recorded(name))
+    # What stands in these input lines is a grey hint. They were recorded without colours.
+    two.shows("t2", re.sub("(?m)^(❯\u00a0)(.+)$", "\\1\x1b[2m\\2\x1b[0m", recorded(name)))
     assert await two.says("2: hi") == ["Sent to 2, Team."]
 
     [text] = await two.finish("t2")

@@ -63,6 +63,42 @@ async def shown(two, text):
     ("curl https://api.telegram.org/bot" + OTHER_BOT + "/getMe", "curl https://api.telegram.org/bot[redacted]/getMe"),
     (f"curl https://bot-api.zaloplatforms.com/bot{TOKEN}/getMe",
      "curl https://bot-api.zaloplatforms.com/bot[redacted]/getMe"),
+    # given to a flag or in a header
+    ("tool --password hunter2 x", "tool --password [redacted] x"), ("tool --token=abc x", "tool --token=[redacted] x"),
+    ("tool --api-key  a1b2 x", "tool --api-key  [redacted] x"),
+    ("az --client-secret 'a b' x", "az --client-secret '[redacted]' x"),
+    ('tool --db-password "a b" x', 'tool --db-password "[redacted]" x'),
+    ('tool --password "a\\"b" x', 'tool --password "[redacted]" x'),
+    ("tool --password '$ecret1' x", "tool --password '[redacted]' x"),
+    ("tool --password '-abc' x", "tool --password '[redacted]' x"),
+    ("New-X -Password abc -Name y", "New-X -Password [redacted] -Name y"),
+    ("New-X -ApiKey:abc1 y", "New-X -ApiKey:[redacted] y"),
+    ("curl --pass abc x", "curl --pass [redacted] x"),
+    ("openssl rsa -passin pass:abc -in x", "openssl rsa -passin [redacted] -in x"),
+    ("tool --password \\\n  hunter2 x", "tool --password \\\n  [redacted] x"),
+    ("ConvertTo-SecureString 'abc' -AsPlainText", "ConvertTo-SecureString '[redacted]' -AsPlainText"),
+    ("aws configure set aws_secret_access_key abc", "aws configure set aws_secret_access_key [redacted]"),
+    ("setx API_TOKEN abc", "setx API_TOKEN [redacted]"),
+    ("docker login -u me -p hunter2 ghcr.io", "docker login -u me -p [redacted] ghcr.io"),
+    ("docker login ghcr.io -phunter2", "docker login ghcr.io -p[redacted]"),
+    ("podman login \\\n -u me \\\n -p hunter2", "podman login \\\n -u me \\\n -p [redacted]"),
+    ("redis-cli -h x -a hunter2 ping", "redis-cli -h x -a [redacted] ping"),
+    ("curl -u me:abc https://x", "curl -u me:[redacted] https://x"),
+    ("curl -sSu me:abc https://x", "curl -sSu me:[redacted] https://x"),
+    ("curl -ume:abc https://x", "curl -ume:[redacted] https://x"),
+    ('curl "https://x?a=1&b=2" -u "me:a b"', 'curl "https://x?a=1&b=2" -u "me:[redacted]"'),
+    ("curl https://x \\\n  --user 'me:abc'", "curl https://x \\\n  --user 'me:[redacted]'"),
+    ("curl.exe --proxy-user me:abc x", "curl.exe --proxy-user me:[redacted] x"),
+    ("curl -H 'Authorization: token a1b2c3' x", "curl -H 'Authorization: token [redacted]' x"),
+    ('{"Authorization": "ApiKey a1b2c3"}', '{"Authorization": "ApiKey [redacted]"}'),
+    ("tool --password a\\ b x", "tool --password [redacted] x"),
+    ('tool --password a"b c" x', "tool --password [redacted] x"),
+    ("""curl -u me:"a b" x""", """curl -u me:"[redacted]" x"""),
+    ("""curl -u "me":ab x""", """curl -u "me":[redacted] x"""),
+    ("""sh -c "tool --password \\"a b\\" x" """, """sh -c "tool --password \\"[redacted]\\" x\""""),
+    ('sh -c "tool --password ab" && del x "y"', 'sh -c "tool --password [redacted]" && del x "y"'),
+    ("Authorization: a1b2c3", "Authorization: [redacted]"),
+    ("authorization: Bearer a1b2", "authorization: Bearer [redacted]"),
     # wrapped by a terminal
     (f"key {ANTHROPIC[:40]}\n  {ANTHROPIC[40:]} ok", "key sk-…OpQr ok"),
     (f"export GH={CLASSIC[:20]}\n{CLASSIC[20:]}", "export GH=ghp_…2zA4"),
@@ -75,7 +111,7 @@ async def shown(two, text):
     # and invisible characters don't help a secret through
     ("sk-abcdefghij\u200bklmnopqrs\x1btuvwx", "sk-…uvwx"),
     *[(f"sk-abcdefghij{char}klmnopqrstuvwx", "sk-…uvwx")
-      for char in "\u00ad\u061c\u200d\u200e\u202e\u2064\u2066\U000e0041"],
+      for char in "\u034f\u3164\u2800\ufe0f\u00ad\u061c\u200d\u200e\u202e\u2064\u2066\U000e0041"],
 ])
 async def test_a_secret_is_masked(two, text, expected):
     assert await shown(two, text) == expected
@@ -85,6 +121,15 @@ async def test_a_secret_is_masked(two, text, expected):
     "token: none", "password reset email sent", "sk- alone and sk-short", "12345:abc", "Bearer of bad news",
     "the ghost_of a key", "AKIA is a prefix", '"tokens": 12', "TOKEN_LIMIT=4000", "git@github.com:org/repo.git",
     "https://example.com:8443/path", "| Token | Description |", "| api_key | string | yes |", "mysql -u root -p app",
+    "mkdir -p dir", "python -u x.py", "docker run -u 1000:1000 -p 8080:80 x", "docker login --password-stdin ghcr.io",
+    "docker login ghcr.io; mkdir -p dir", "ssh -p 22 host", "cd login; mkdir -p dir", "curl x | python -u C:\\x.py",
+    "curl -u me https://x", "curl -o out https://x:8080/y", "tool --max-tokens 4096 --token-type jwt",
+    "tool --token --x",
+    "tool --token $TOKEN", 'tool --password "$PW" x', "tool -Token $env:TOKEN", "tool --token $(gcloud auth token)",
+    "tool --token <token>", "tool -Token (Get-Content t)", "psql --no-password db", "gh auth login --with-token < x",
+    "`--token` is needed",
+    'curl -u "me:$PW" x', 'curl -H "Authorization: Bearer $TOKEN" x', "curl -H 'Authorization: token {token}'",
+    "Authorization: required for all", "git add -u src:x", "Great \u2764\ufe0f",
     "redis://cache.local:6379/0", "2026-10-01 12:34:56\n" + "a" * 40, "Mật khẩu đã đổi, xem README",
 ])
 async def test_ordinary_text_is_left_alone(two, text):
@@ -122,7 +167,9 @@ async def test_a_secret_in_a_name_is_masked_also_when_the_name_is_cut(two):
 
 @pytest.mark.parametrize("piece", ["token-", "a-b.", "eyJ-", "x://", "-----BEGIN PRIVATE",
                                    "-----BEGIN PRIVATE KEY-----\n", "-----BEGIN PRIVATE KEY-----A ",
-                                   "mysql ", "secret\n",
+                                   "mysql ", "secret\n", "docker login ", "curl -u ", "curl a:", "--password ", "-token",
+                                   "--", "Authorization: ", "Authorization", "\\\"", '--token "\\',
+                                   "redis-cli ", "setx token ",
                                    "1234567890\n", "| token ", "a" * 50, " \t"])
 async def test_masking_a_long_text_does_not_hang(two, piece):
     two.reply("t1", "x" + piece * (200_000 // len(piece)))

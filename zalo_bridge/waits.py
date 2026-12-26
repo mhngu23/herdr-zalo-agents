@@ -50,6 +50,9 @@ class Waits:
         wait = self._waits.get(number)
         return wait is not None and wait.told == subject and not wait.gone
 
+    def knows_something(self, number: int) -> bool:
+        return number in self._waits and self._waits[number].told is not None
+
     def told(self, number: int, subject: str) -> None:
         if number in self._waits:
             self._waits[number].told, self._waits[number].gone = subject, False

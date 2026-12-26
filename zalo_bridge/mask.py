@@ -12,7 +12,7 @@ import unicodedata
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
-from zalo_bridge.dialogs import cells
+from zalo_bridge.dialogs import UNSEEN, cells
 
 MARK = "[redacted]"
 SHORTEST_EXACT = 8      # a shorter one would hide ordinary text
@@ -35,6 +35,20 @@ KEY_DATA = "[A-Za-z0-9+/=]"
 KEY_LINE = (rf"(?:[0-9]+[ \t]+)?[-+>]?[ \t]*(?:(?:(?=[a-z]*[A-Z0-9+/=]){KEY_DATA}++[\"'`,;\\]{{0,3}}"
             rf"|(?:Proc-Type|DEK-Info): [\w,-]+)[ \t]*(?=\n|\Z)|{KEY_DATA}{{40,}}+)")
 REST_OF_KEY = rf"(?:\\[rn]{KEY_DATA}*+|[ \t]*{KEY_DATA}{{16,}}+)*+(?:(?:\n[ \t]*){{1,3}}{KEY_LINE})*"
+
+# The value of a flag or a header, of any length and also in quotes. A variable or a command in its place
+# is no secret, and a mask would only take the "yes" away.
+MARKED = r"\[redacted\]|…"
+NAMED = r"(?:\$(?:env:)?\{?|\{)[A-Za-z_]\w*\}?|%\w+%"
+BARE = (rf"""(?!{MARKED}|\$\(|(?:{NAMED})(?:[\s"'`;|&),]|\Z)|[<(-]|\\["'\s])"""
+        # A shell also joins it with a part in quotes, and with a space after a backslash.
+        r"""[^\s'"`;|&<>](?:\\[ ]|[^\s'"`;|&<>]|"\w[^"\n]*"|'\w[^'\n]*')*+""")
+GAP = r"(?:[ \t]|[\\`]\n)++"        # a command can go on in the next line
+SECRET_FLAG = (r"(?<![\w.-])--?(?!-?(?:no|with|show|print|use)-)(?:[\w.-]{0,60}?(?:password|passwd|passphrase|pwd"
+               r"|secret|token|(?:api|access|private|encryption|secret|account|master)[_-]?key)"
+               r"|(?:[\w.-]{0,60}[_.-])?pass(?:in|out)?)(?![\w.-])")
+USER = r"""[^\s:'"]*+:"""
+ONE_COMMAND = r"(?:[^\n|;&]|(?<=[\\`])\n)"
 
 # What Claude Code draws before each line of a command that takes more than one.
 GUTTER = re.compile(" {0,4}[│┃](?: |$)")
@@ -63,6 +77,14 @@ def _token(start: str, letters: str, times: str, after: str = "", flags: int = 0
     return _hide(rf"\b({start}){_run(letters, times)}{after}", flags, ends=True)
 
 
+def _given(before: str = "") -> str:
+    """A value, in quotes or not, with what stands before it inside the quotes."""
+    return ("(?:" + rf'''\\"{before}((?!{MARKED}|\$)[^"\\\n]+)\\"'''          # inside other quotes
+            + rf'''|"{before}((?!{MARKED}|\$\(|(?:{NAMED})")(?:\\.|[^"\\\n])++)"'''
+            + rf"""|'{before}((?!{MARKED})[^'\n]+)'"""
+            + rf"""|["']?{before}({BARE}))""")
+
+
 JWT_PART = _run("[A-Za-z0-9_-]", "{10,}+")
 
 # In this order, each on the result of the one before.
@@ -82,6 +104,15 @@ RULES = [
     # A row of a table. A heading can look the same, so letters alone are left.
     _hide(rf"(\|[ \t]*{DECOR}{KEY}{DECOR}[ \t]*\|[ \t]*{DECOR})({VALUE}){DECOR}[ \t]*\|", re.IGNORECASE,
           accepts=lambda value: not value.isalpha()),
+    _hide(rf"({SECRET_FLAG}(?:[=:]|{GAP})){_given()}", re.IGNORECASE),
+    _hide(rf"\b(?:docker|podman|nerdctl|buildah|skopeo|helm|az|oc|crane|oras)\b(?>{ONE_COMMAND}{{0,200}}?\slogin\b)"
+          rf"{ONE_COMMAND}{{0,500}}?\s-p(?:=|{GAP})?{_given()}"),
+    _hide(rf"\bredis-cli\b{ONE_COMMAND}{{0,500}}?\s-a{GAP}{_given()}"),
+    # An address or a header before it can hold "&" and ";".
+    _hide(rf"\bcurl\b(?:[^\n|&]|&(?!&)|(?<=[\\`])\n){{0,500}}?\s(?:-[0-46aBfgGiIjJkLlMnNOpqRsSvZ#]*[uU](?:{GAP})?"
+          rf"|--(?:proxy-)?user(?:=|{GAP}))(?:{_given(USER)}|[\"']?{USER[:-1]}[\"']?:{_given()})"),
+    _hide(rf"\b(?:setx|config(?:ure)?[ \t]+set)[ \t]+(?:\S*[/:])?{KEY}{GAP}{_given()}", re.IGNORECASE),
+    _hide(rf"\bConvertTo-SecureString(?:{GAP}-(?:AsPlainText|Force|String))*{GAP}{_given()}", re.IGNORECASE),
     _token("sk-", "[A-Za-z0-9_-]", "{20,}"),
     _token("gh[poushr]_", "[A-Za-z0-9]", "{36,}"),
     _token("github_pat_", "[A-Za-z0-9_]", "{22,}"),
@@ -97,6 +128,9 @@ RULES = [
     _token(r"Bearer\s+", "[A-Za-z0-9._~+/=-]", "{16,}", flags=re.IGNORECASE),
     _token(r"Basic\s+", "[A-Za-z0-9+/=]", "{12,}", flags=re.IGNORECASE),
     _token("[sr]k_(?:live|test)_", "[A-Za-z0-9]", "{16,}"),
+    # What the two above leave, and other kinds. A short word in small letters is ordinary text.
+    _hide(rf"Authorization[\"']?\s*[=:]\s*[\"']?(?:[A-Za-z-]++[ \t]++)?+({BARE})", re.IGNORECASE,
+          accepts=lambda value: len(value) >= 16 or not (value.isalpha() and value.islower())),
 ]
 
 
@@ -147,7 +181,8 @@ class Mask:
 def tidy(text: str) -> str:
     """Without what can't be shown or sent, and what could split a secret so that it isn't seen."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    return "".join(char for char in text if char in "\n\t" or unicodedata.category(char) not in ("Cc", "Cf", "Cs"))
+    text = "".join(char for char in text if char in "\n\t" or unicodedata.category(char) not in ("Cc", "Cf", "Cs"))
+    return re.sub(rf"(?<=[!-~])[{UNSEEN}]+(?=[!-~])", "", text)         # elsewhere it can belong to an emoji
 
 
 Finder = Callable[[str], Iterator[tuple[int, int, str]]]        # from, to, what comes in its place

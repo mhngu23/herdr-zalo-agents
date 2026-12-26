@@ -33,9 +33,19 @@ OWN_WORDS = "Type something else"
 LIKE_AN_OPTION = re.compile(r"\s*(?:[❯›>]\s*)?[0-9]+[.)](?:\s|$)")
 CHOSEN_OPTION = re.compile(r"\s*[❯›]\s*[0-9]+[.)]\s")
 TICK_BOX = re.compile(r"\[.{0,2}\]|[☐☑☒]")
+TICK = re.compile(rf"^\s*[❯›>]|{TICK_BOX.pattern}|[✓✔]")
 MORE_IS_HIDDEN = re.compile(r"[↑↓]\s*[0-9]|[0-9]\s+(?:more|hidden|other|omitted|collapsed)\s+(?:line|row|char)"
                             r"|[0-9]\s+(?:lines?|rows?|char\w*)\s+(?:more|hidden|omitted|truncated|not shown)"
                             r"|\+\s*[0-9]+\s+lines?\b|ctrl\+\w to (?:expand|show|see|view)", re.IGNORECASE)
+
+# Characters that show nothing, or only an empty place: those that Unicode lets a program ignore, and
+# letters and signs without ink. Unusual spaces are not among them.
+UNSEEN = ("\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164"
+          "\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffc\U00016fe4\U0001bca0-\U0001bca3\U0001d159\U0001d173-\U0001d17a"
+          "\U000e0000-\U000e0fff")
+UNSEEN_CHAR = re.compile(f"[{UNSEEN}]")
+COLOUR = re.compile(r"\x1b\[([0-9;:]*)m")
+TERMINAL_CODE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 
 UNKNOWN = "I don't fully recognise it"
 
@@ -68,6 +78,48 @@ def input_line(screen: str) -> int | None:
     if not inside or not inside[0].startswith(CURSOR) or any(line and line[0] != " " for line in inside[1:]):
         return None
     return None if _looks_like_a_dialog(below) else top
+
+
+def without_colours(screen: str) -> str:
+    return TERMINAL_CODE.sub("", screen)
+
+
+def has_draft(screen: str) -> bool:
+    """Whether the input box holds a text that was not sent. Give it the screen with its colours: a hint
+    of Claude Code there is dim, and a draft isn't. True as well when that isn't sure."""
+    plain = without_colours(screen)
+    top = input_line(plain)
+    if top is None:
+        return True
+    lines = _lines(plain)
+    bottom = next(row for row in range(top + 1, len(lines)) if SOLID.fullmatch(lines[row]))
+    typed = _lines(_without_dim(screen))[top + 1:bottom]
+    # An empty line after the first is a line break in a draft.
+    return "".join(typed).removeprefix(CURSOR).strip(" \u00a0") != "" or not all(lines[top + 2:bottom])
+
+
+def _without_dim(screen: str) -> str:
+    """Spaces for what is dim. Of other codes than colours, at least the start stays."""
+    text, dim = "", False
+    for at, part in enumerate(COLOUR.split(screen)):
+        if at % 2:
+            dim = _is_dim_after(part, dim)
+        else:
+            text += re.sub(r"[^\r\n\x1b]", " ", part) if dim else part
+    return text
+
+
+def _is_dim_after(codes: str, dim: bool) -> bool:
+    left = codes.split(";")
+    while left:
+        code = left.pop(0)
+        if code in ("38", "48", "58"):          # a colour, whose own numbers follow
+            del left[:{"2": 4, "5": 2}.get(left[0] if left else "", 0)]
+        elif code in ("", "0", "22"):
+            dim = False
+        elif code == "2":
+            dim = True
+    return dim
 
 
 def find_dialog(screen: str, *, claude: bool, blocked: bool) -> Dialog | None:
@@ -173,8 +225,8 @@ def _options(lines: Sequence[str], indent: int) -> dict[int, list[str]]:
 def _check_that_all_is_shown(dialog: list[str], width: int) -> None:
     if any(MORE_IS_HIDDEN.search(line) for line in dialog):
         raise _Doubt("part of it is hidden")
-    if any(unicodedata.category(char) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") for line in dialog
-           for char in line):
+    if any(unicodedata.category(char) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") or (is_blank(char) and char != " ")
+           for line in dialog for char in line):
         raise _Doubt("it holds characters that can't be shown")
     if any(unicodedata.bidirectional(char) in ("R", "AL", "AN") for line in dialog for char in line):
         raise _Doubt("it holds letters written from right to left, which can change the order of what you see")
@@ -195,12 +247,19 @@ def _kind(dialog: list[str]) -> str:
 
 
 def _subject(dialog: list[str], has_top: bool) -> str:
-    """Without the options, where the cursor and ticks move while the owner answers on the PC."""
+    """Without the cursor and ticks, which move while the owner answers on the PC."""
     after = max((row for row, line in enumerate(dialog) if _is_rule(line)), default=None)
     if after is None:
         return ""           # other things on the screen may change all the time
     first = next((row for row in range(after, len(dialog)) if LIKE_AN_OPTION.match(dialog[row])), None)
-    return "" if first is None else "\n".join(dialog[:first])
+    if first is None:
+        return ""
+    options: list[str] = []
+    if _kind(dialog) == "question":
+        # Not the last one, which changes while the owner types his own words.
+        last = max(row for row in range(first, len(dialog)) if LIKE_AN_OPTION.match(dialog[row]))
+        options = [" ".join(TICK.sub(" ", line).split()) for line in dialog[first:last]]
+    return "\n".join(dialog[:first] + options)
 
 
 def _looks_like_a_dialog(lines: list[str]) -> bool:
@@ -209,6 +268,11 @@ def _looks_like_a_dialog(lines: list[str]) -> bool:
 
 def _is_rule(line: str) -> bool:
     return bool(SOLID.fullmatch(line) or DASHED.fullmatch(line))
+
+
+def is_blank(char: str) -> bool:
+    """Any space, and what can't be seen."""
+    return char.isspace() or unicodedata.category(char) == "Cf" or UNSEEN_CHAR.match(char) is not None
 
 
 def cells(line: str) -> int:

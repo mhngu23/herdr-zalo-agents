@@ -122,6 +122,8 @@ Bot   1, paper · opera, finished. Last reply:
 | The bot doesn't answer | Is the bridge running, and is the PC awake? Look at its pane, or at `state\bridge.log` |
 | "You can only refuse it here" | The message says why. Answer on the PC, or make the pane larger and write `show 1` |
 | "I don't see the input line", or the screen "can't be read" | On the PC, scroll that pane down and close any menu in it |
+| "There is already a text in the input line" | Send or delete that text on the PC. Yours would be joined to it |
+| "The end of the last reply did not arrive" | Write `last 1` to get all of it |
 | "Not done: that message was not from the last 2 minutes" | Send it again. If it keeps coming, check the clock of the PC |
 | A code no longer works | Write `show 1` for a new one |
 | Zalo refused a text "because of a word in it" | Zalo blocks some words. Read it on the PC |

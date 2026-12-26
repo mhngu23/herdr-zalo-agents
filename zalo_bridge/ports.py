@@ -92,9 +92,9 @@ class HerdrPort(Protocol):
 
     async def list_agents(self) -> list[Agent]: ...
 
-    async def read_screen(self, pane_id: str) -> str:
+    async def read_screen(self, pane_id: str, *, colours: bool = False) -> str:
         """What the screen shows now, with every line as wide as the pane, as plain text. Not an older
-        part that somebody scrolled to on the PC."""
+        part that somebody scrolled to on the PC. With `colours`, the terminal's codes are left in it."""
 
     async def prompt(self, pane_id: str, text: str) -> None: ...
 

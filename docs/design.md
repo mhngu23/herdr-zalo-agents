@@ -90,8 +90,11 @@ one-time code shown on the PC, valid for 10 minutes and 5 tries. Everyone else g
 **What can be sent to an agent.** Text goes through Herdr's `agent.prompt` only, never to a shell. Herdr itself
 refuses a prompt while an agent waits at a dialog, but it doesn't notice every dialog. So the bridge reads the screen
 before each prompt and each `esc`. It sends nothing when a dialog is there, when the screen can't be read, or when
-Claude Code's input line isn't on it. The only keys the bridge can press are `esc` and the digit of
-an option it has just checked. There is no command for raw keys.
+Claude Code's input line isn't on it. Nor does it send a prompt when that line holds a draft, as Claude Code would take
+both as one text. Claude Code's own hints there are dim, and a draft isn't, so the screen is read with its colours. When
+that isn't sure, it counts as a draft. For other kinds of agents a draft is not noticed.
+The only keys the bridge can press are `esc` and the digit of an option it has just checked. There is no
+command for raw keys.
 `esc` is only pressed while a turn runs: at a dialog it would be an answer. A text that starts with "!" is refused,
 because Claude Code runs it as a shell command.
 "yes", "no" or "pick" alone, or followed by one short word that could be a code, also a mistyped one, counts as an
@@ -116,7 +119,8 @@ slash are refused too when they are the whole text, as Claude Code may take them
   or "PowerShell command"), a file edit, a new file or a web fetch. Any other gets no "yes" until its screen is
   recorded and added to `zalo_bridge/dialogs.py`. So does one with hidden lines, a line that touches
   the edge without going on in the next,
-  characters that can't be shown or are written from right to left, or a rule, title or option in an unexpected place.
+  characters that can't be seen or are written from right to left, a space other than the ordinary one, or a rule,
+  title or option in an unexpected place.
 - The line under the title, such as "Run the tests", is written by the agent. It proves nothing about the command.
 - A question can be answered with `pick` when it is a single one with one choice. Several questions at once, tick boxes
   and an answer in your own words are for the PC.
@@ -133,8 +137,10 @@ slash are refused too when they are the whole text, as Claude Code may take them
 
 **Secrets.** Tokens, keys, passwords and `.env`-style values are masked in everything sent. This is pattern
 matching and can miss some. On a screen a secret can go on in the next line. So it is also looked for with the lines
-joined, and each part is masked where it stands. Of a private key without its end, only the lines that look like one are
-masked. If something in a request was masked, you can still refuse it, and the message says why there is no "yes".
+joined, and each part is masked where it stands. What follows a flag such as `--password` or `docker login -p`, or stands
+in an `Authorization` header, is masked whatever its length, but a variable such as `$TOKEN` is not.
+Of a private key without its end, only the lines that look like one are masked. If something in a request was
+masked, you can still refuse it, and the message says why there is no "yes".
 
 **Log.** Each command is logged with who, when and its kind, not its text.
 
@@ -147,14 +153,17 @@ That is about 100 a day.
 
 - Permission requests and questions are sent for every agent, also a muted one. Only `mute` alone stops them. While an
   agent waits, its screen is read every 5 seconds, as the next request can follow without a new state. One that Zalo
-  did not take is tried again after 1, 2, 5, 15 and then every 60 minutes.
+  did not take is tried again after 1, 2, 5, 15 and then every 60 minutes. A screen that can't be read for a moment
+  changes nothing for a request that was already told.
 - "Finished" is sent for every agent too, as the Telegram plugin does. `mute 2` silences one.
 - Nothing is sent for working, idle, started or closed. `list` shows those.
 - A reply takes at most two messages. Of a longer one you get the ending; `last` sends all of it as a `.txt` file.
 - The bridge counts what it sends, per month in Vietnam time. At 2400 it warns you once, and "finished" is then sent
   only for agents you prompted from Zalo that month.
 - An agent has finished when it is `done`, or `idle` for 5 seconds after working. A message Zalo did not take is
-  tried again up to four times, over about 80 minutes.
+  tried again up to four times, over about 80 minutes. When only the first part of a reply arrived, a line says so.
+- "Finished" also comes while the screen can't be read, with the reply from the transcript. If a dialog was behind it,
+  that is told once the screen can be read.
 - When a Claude agent stops without a reply, such as after `no` or `esc`, you get one line that says so, without its
   screen. `last` shows the end of the screen.
 - When Zalo says there were too many messages, nothing is sent for an hour or until your next message. When it
@@ -201,7 +210,7 @@ The token comes only from `ZALO_BOT_TOKEN` in `.env`, hidden folders from `setti
 `state`, its log `bridge.log` included, and that lock. When Zalo or Herdr is away, it tries again, less
 and less often: up to a
 minute apart for Zalo and 10 seconds for Herdr. When a pane is scrolled up on the PC, its live screen can't be read, so
-nothing is sent to that agent.
+no prompt or key is sent to that agent.
 
 Only one bridge runs for a folder, and only one for a token, also from a second checkout: two would take each other's
 messages. The lock for the token is an empty file in the user's temp folder, named after a hash of the token. When

@@ -6,6 +6,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from zalo_bridge.dialogs import is_blank
+
 HELP = """\
 list - the agents and their numbers
 2 - choose agent 2; what you write next goes to it
@@ -83,9 +85,10 @@ def parse(message: str) -> Command:
         return Command("choose", int(text))
     addressed = ADDRESSED.fullmatch(text)
     if addressed:
-        if re.match(r"\d", addressed[2]) or not addressed[2].strip():
+        rest = _trimmed(addressed[2])
+        if re.match(r"\d", addressed[2]) or not rest:
             return Command("unclear")
-        return _prompt(int(addressed[1]), addressed[2].strip())
+        return _prompt(int(addressed[1]), rest)
     answer = ALLOW_OR_REFUSE.fullmatch(text)
     if answer:
         return Command(answer[1].lower(), code=answer[2].upper())
@@ -100,14 +103,14 @@ def parse(message: str) -> Command:
 def _prompt(number: int | None, text: str) -> Command:
     if not text:
         return Command("empty")
-    if text[0] in "!\uff01":
+    if unicodedata.normalize("NFKC", text[0]) == "!":       # also a wide or a small one
         return Command("shell", number, text)
     return Command("for the pc" if _is_for_the_pc(text) else "prompt", number, text)
 
 
 def _is_for_the_pc(text: str) -> bool:
     """Also for the start of such a name, as Claude Code may complete it when enter is pressed."""
-    text = "".join(char for char in text if unicodedata.category(char) != "Cf").strip().lower()
+    text = "".join(char for char in text if char.isspace() or not is_blank(char)).strip().lower()
     if not text.startswith("/"):
         return text in LEAVE
     return any(command.startswith(text.split()[0][1:]) for command in FOR_THE_PC)
@@ -115,12 +118,12 @@ def _is_for_the_pc(text: str) -> bool:
 
 def _clean(text: str) -> str:
     """Without control characters, which a terminal could take for keys, and without invisible
-    characters at the ends, which could hide what the text starts with."""
+    characters at the ends, which could hide a command."""
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
     text = "".join(char for char in text if char == "\n" or unicodedata.category(char) != "Cc")
-    start = next((index for index, char in enumerate(text) if not _is_blank(char)), len(text))
-    return text[start:].rstrip()
+    return _trimmed(text)
 
 
-def _is_blank(char: str) -> bool:
-    return char.isspace() or unicodedata.category(char) == "Cf"
+def _trimmed(text: str) -> str:
+    seen = [index for index, char in enumerate(text) if not is_blank(char)]
+    return text[seen[0]:seen[-1] + 1] if seen else ""

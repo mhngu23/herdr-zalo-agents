@@ -13,7 +13,7 @@ from pathlib import Path
 from zalo_bridge import commands
 from zalo_bridge.codes import BadCode, Codes, Request
 from zalo_bridge.commands import Command
-from zalo_bridge.dialogs import Dialog, cells, find_dialog, input_line
+from zalo_bridge.dialogs import Dialog, cells, find_dialog, has_draft, input_line, without_colours
 from zalo_bridge.mask import tidy
 from zalo_bridge.mutes import Mutes
 from zalo_bridge.numbers import Numbers
@@ -23,7 +23,7 @@ from zalo_bridge.ports import (Agent, AgentBlocked, AgentGone, Clock, HerdrError
                                ZaloMessage, ZaloPort)
 from zalo_bridge.quota import TIGHT, Quota
 from zalo_bridge.settings import Settings
-from zalo_bridge.turns import Turns
+from zalo_bridge.turns import RETRY_AFTER, Turns
 from zalo_bridge.waits import AGAIN, Waits
 
 log = logging.getLogger(__name__)
@@ -63,6 +63,9 @@ class Bridge:
         self._turns = Turns()
         self._waits = Waits()
         self._codes = Codes(clock)
+        # Replies of which the end did not arrive, by agent number: the agent's label, when to say so, and how
+        # often that was tried.
+        self._cut: dict[int, tuple[str, datetime, int]] = {}
         self._look_again: datetime | None = None    # set when Herdr could not be asked
         self._one_at_a_time = asyncio.Lock()
         self._current: int | None = None            # not saved: after a restart the owner chooses again
@@ -96,6 +99,7 @@ class Bridge:
                 await self._tell_requests()
             if self._turns.due(now):
                 await self._tell_finished()
+            await self._tell_cut(now)
             await self._warn_when_tight(sent)
 
     async def _message(self, message: ZaloMessage) -> None:
@@ -105,6 +109,7 @@ class Bridge:
         if owner is None:
             if self._is_recent(message) and self.pairing.try_code(message):
                 self._current = None
+                self._cut.clear()
                 self._codes.cancel_all("belongs to an earlier pairing")
                 await self._say('Paired. Only this chat can use the bridge. Write "help" for the commands.')
             return
@@ -197,7 +202,7 @@ class Bridge:
         if not text:
             await self._say(start)
             return
-        await self._say(self._with_reply(f"{start} {what}", text, number), notice=f"{start} {REFUSED}")
+        await self._say_reply(number, agent, self._with_reply(f"{start} {what}", text, number), f"{start} {REFUSED}")
 
     async def _last(self, command: Command) -> None:
         number = self._number_for(command)
@@ -211,7 +216,7 @@ class Bridge:
         start = f"{what} of {label}:"
         notice = f"{what} of {label}: {REFUSED}"
         if _fits(start, text):
-            await self._say(f"{start}\n{text}", notice)
+            await self._say_reply(number, agent, f"{start}\n{text}", notice)
         elif await self._outbox.send_file(f"reply-{number}.txt", text, f"{what} of {label}", notice) is Sent.NOTHING:
             raise CannotDo(f"The reply of {label}, is too long for a message, and Zalo did not take the file.")
 
@@ -255,13 +260,16 @@ class Bridge:
                 await self._tell_finish_of(number, agents[number])
 
     async def _tell_finish_of(self, number: int, agent: Agent) -> None:
+        dialog, unreadable = None, False
         try:
             dialog = await self._dialog_of(agent)
-        except HerdrError as error:
-            log.error("Herdr did not read a screen: %s", error)
-            if not self._turns.try_later(number, self._clock.now()):
-                self._turns.close(number)
+        except AgentGone:
+            self._turns.close(number)
             return
+        except HerdrError as error:
+            # Such as while the pane is scrolled up on the PC. A dialog there is told once it can be read.
+            log.error("Herdr did not read a screen: %s", error)
+            unreadable = True
         if dialog is not None:
             self._turns.close(number)
             await self._tell_request_of(number, agent, dialog)
@@ -280,11 +288,21 @@ class Bridge:
             message = f"{_label(number, agent)}, stopped without a reply."
         else:
             message = self._with_reply(f"{start} {what}", text, number) if text else \
-                f"{start} Its reply can't be read."
-        if await self._say(message, notice=f"{start} {REFUSED}") is Sent.NOTHING \
+                f"{start} Its {'screen' if unreadable else 'reply'} can't be read."
+        if await self._say_reply(number, agent, message, f"{start} {REFUSED}") is Sent.NOTHING \
                 and self._turns.try_later(number, self._clock.now()):
             return
         self._turns.close(number, text)
+
+    async def _tell_cut(self, now: datetime) -> None:
+        for number, (label, due, tries) in list(self._cut.items()):
+            if due > now:
+                continue
+            if await self._say(f'The end of the last reply of {label}, did not arrive. Write "last {number}" to get it '
+                               "again.") is Sent.NOTHING and tries < len(RETRY_AFTER):
+                self._cut[number] = label, now + RETRY_AFTER[tries], tries + 1
+            else:
+                del self._cut[number]
 
     async def _warn_when_tight(self, sent_before: int) -> None:
         """Once a month, right after a message that Zalo accepted."""
@@ -326,7 +344,10 @@ class Bridge:
         agent = await self._agent(number)
         label = _label(number, agent)
         waiting = f'Not sent: {label}, is waiting for you. Write "show {number}" to see what it asks.'
-        await self._check_that_it_takes_input(agent, label, waiting, "Not sent")
+        screen = await self._check_that_it_takes_input(agent, label, waiting, "Not sent")
+        if agent.kind == CLAUDE and has_draft(screen):
+            raise CannotDo(f"Not sent: there is already a text in the input line of {label}, and yours would be "
+                           "joined to it. Send or delete it on the PC.")
         try:
             await self._herdr.prompt(agent.pane_id, command.text)
         except AgentBlocked:
@@ -358,23 +379,25 @@ class Bridge:
                            f'"last {number}" to see what it does.') from None
         await self._say(f"Interrupted {label}.")
 
-    async def _check_that_it_takes_input(self, agent: Agent, label: str, waiting: str, refused: str) -> None:
+    async def _check_that_it_takes_input(self, agent: Agent, label: str, waiting: str, refused: str) -> str:
         """With a dialog on the screen, a text and the enter after it would answer that. `refused` starts
-        the other reasons."""
+        the other reasons. Returns the screen, with its colours."""
         if agent.state == "blocked":
             raise CannotDo(waiting)
         try:
-            screen = await self._herdr.read_screen(agent.pane_id)
+            coloured = await self._herdr.read_screen(agent.pane_id, colours=True)
         except AgentGone as error:
             raise _failed(label, error, refused) from None
         except HerdrError as error:
             log.error("Herdr did not read a screen: %s", error)
             raise CannotDo(f"{refused}: the screen of {label}, can't be read, so it may be waiting for "
                            "you.") from None
+        screen = without_colours(coloured)
         if _dialog_in(screen, agent) is not None:
             raise CannotDo(waiting)
         if agent.kind == CLAUDE and input_line(screen) is None:
             raise CannotDo(f"{refused}: I don't see the input line on the screen of {label}. Look at it on the PC.")
+        return coloured
 
     async def _dialog_of(self, agent: Agent) -> Dialog | None:
         return _dialog_in(await self._herdr.read_screen(agent.pane_id), agent)
@@ -402,7 +425,7 @@ class Bridge:
         except HerdrError as error:
             log.error("Herdr did not read a screen: %s", error)
             self._waits.look_again(number, now + LOOK_AGAIN)
-            if agent.state == "blocked" and not self._waits.knows(number, UNSEEN):
+            if agent.state == "blocked" and not self._waits.knows_something(number):
                 await self._tell_that_it_waits(number, agent, "its screen can't be read")
             return
         if dialog is not None:
@@ -415,9 +438,12 @@ class Bridge:
             self._waits.look_again(number, None)
 
     async def _tell_that_it_waits(self, number: int, agent: Agent, why: str) -> None:
-        if self._may_tell_requests() and await self._say(
-                f"{_label(number, agent)}, is waiting for you, but {why}. Look at it on the "
-                "PC.") is not Sent.NOTHING:
+        if not self._may_tell_requests():
+            return
+        if await self._say(f"{_label(number, agent)}, is waiting for you, but {why}. Look at it on the "
+                           "PC.") is Sent.NOTHING:
+            self._waits.not_sent(number, self._clock.now())
+        else:
             self._waits.told(number, UNSEEN)
 
     async def _tell_request_of(self, number: int, agent: Agent, dialog: Dialog) -> None:
@@ -588,6 +614,15 @@ class Bridge:
     def _is_recent(self, message: ZaloMessage) -> bool:
         """A time in the future means that one of the clocks is wrong, so the real age is unknown."""
         return message.sent_at is not None and abs(self._clock.now() - message.sent_at) <= OLDEST
+
+    async def _say_reply(self, number: int, agent: Agent, text: str, notice: str) -> Sent:
+        """When only a part of it arrives, the owner hears of that as soon as Zalo takes it."""
+        sent = await self._say(text, notice)
+        if sent is Sent.PART:
+            self._cut[number] = _label(number, agent), self._clock.now(), 0
+        elif sent is not Sent.NOTHING:
+            self._cut.pop(number, None)
+        return sent
 
     async def _say(self, text: str, notice: str | None = None) -> Sent:
         """Send a text to the owner, and to nobody else. `notice` replaces it when Zalo refuses its words."""

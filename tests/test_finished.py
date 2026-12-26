@@ -3,7 +3,7 @@
 import pytest
 
 from fakes import INPUT_BOX, recorded
-from zalo_bridge.ports import HerdrError, StateChanged, ZaloError
+from zalo_bridge.ports import AgentGone, HerdrError, StateChanged, ZaloError
 
 DONE_2 = "2, Team, finished. Last reply:\nAll done."
 
@@ -176,6 +176,80 @@ async def test_a_transcript_that_does_not_show_how_the_turn_ended_is_not_taken_f
     two.shows("t2", "the screen")
 
     assert await two.finish("t2") == ["2, Team, finished. The end of the screen:\nthe screen"]
+
+
+async def test_a_finish_is_told_while_the_screen_cannot_be_read(busy):
+    """Such as in a pane that stays scrolled up on the PC."""
+    busy.herdr.refuse_in["read_screen"] = HerdrError("scrolled up")
+
+    assert await busy.finish("t2") == [DONE_2]
+    assert await busy.passes(600) == []
+
+
+async def test_a_finish_without_a_transcript_or_a_screen_is_told_in_one_line(two):
+    two.herdr.refuse_in["read_screen"] = HerdrError("scrolled up")
+
+    [text] = await two.finish("t2")
+
+    assert text.startswith("2, Team, finished") and "screen can't be read" in text and "\n" not in text
+    assert await two.passes(600) == []
+
+
+async def test_an_agent_that_goes_away_at_the_end_has_not_finished(busy):
+    busy.herdr.refuse_in["read_screen"] = AgentGone("no pane")
+
+    assert await busy.finish("t2") == []
+
+
+LONG = "word " * 700
+
+
+async def half_arrives(world, ask, more_errors=0):
+    """Zalo takes the first of two messages."""
+    send, count = world.zalo.send_text, 0
+
+    async def fails(chat, text):
+        nonlocal count
+        count += 1
+        if 2 <= count <= 2 + more_errors:
+            raise ZaloError(None, "no network")
+        await send(chat, text)
+
+    world.zalo.send_text = fails
+    return await ask()
+
+
+@pytest.mark.parametrize("ask", [lambda two: two.finish("t2"), lambda two: two.says("2"),
+                                 lambda two: two.says("last 2")])
+async def test_the_owner_is_told_when_the_end_of_a_reply_did_not_arrive(two, ask):
+    two.reply("t2", LONG)
+    await half_arrives(two, lambda: ask(two), more_errors=2)
+    texts = await two.passes(600)
+
+    sent = [text for _, text in two.zalo.sent]
+    assert len(sent) == 2 and "word" in sent[0]
+    assert "did not arrive" in sent[1] and "2, Team" in sent[1] and '"last 2"' in sent[1] and "word" not in sent[1]
+    assert texts[-1:] == sent[1:]
+
+    answers = await two.says("last 2")
+    assert len(answers) == 2 and " ".join(answers).count("word") == 700
+
+
+async def test_a_missing_end_that_was_asked_for_is_not_told_any_more(two):
+    two.reply("t2", LONG)
+    await half_arrives(two, lambda: two.says("last 2"))
+    await two.says("last 2")
+
+    assert await two.passes(600) == []
+
+
+async def test_a_missing_end_is_not_told_to_another_account(two):
+    two.reply("t2", LONG)
+    await half_arrives(two, lambda: two.says("last 2"))
+    two.bridge.pairing.reset()
+    await two.pair("new-phone")
+
+    assert await two.passes(600) == []
 
 
 async def test_banned_words_in_a_reply(busy):

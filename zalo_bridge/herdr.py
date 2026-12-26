@@ -54,9 +54,9 @@ class Herdr:
         tabs = await self._tab_labels()
         return [_agent(agent, tabs) for agent in agents]
 
-    async def read_screen(self, pane_id: str) -> str:
-        read = (await self._call("agent.read", target=pane_id, source="visible", format="text",
-                                 strip_ansi=True)).get("read")
+    async def read_screen(self, pane_id: str, *, colours: bool = False) -> str:
+        read = (await self._call("agent.read", target=pane_id, source="visible", format="ansi" if colours else "text",
+                                 strip_ansi=not colours)).get("read")
         if not isinstance(read, dict) or not isinstance(read.get("text"), str) or read.get("pane_id") != pane_id:
             raise HerdrError("agent.read: no screen in the answer")
         pane = (await self._call("pane.get", pane_id=pane_id)).get("pane")
